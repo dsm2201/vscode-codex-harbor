@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-@nonce@'; style-src 'nonce-@nonce@'; img-src data:">
+<style nonce="@nonce@">
+body{padding:0;margin:0;height:100vh;display:flex;flex-direction:column;color:var(--vscode-foreground);background:var(--vscode-editor-background)}
+header,footer{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:12px}
+button,select{border:none;border-radius:4px;padding:7px 10px;color:var(--vscode-button-secondaryForeground);background:var(--vscode-button-secondaryBackground);cursor:pointer}
+button:hover{background:var(--vscode-button-secondaryHoverBackground)}
+#toggle{color:var(--vscode-button-foreground);background:var(--vscode-button-background)}
+#toggle.on{background:#a13538;color:white}
+main{flex:1;min-height:0;display:grid;place-items:center;overflow:auto;background:#080b0f}
+img{width:100%;max-height:100%;object-fit:contain;cursor:zoom-in}
+img.zoom{width:auto;max-height:none;cursor:zoom-out}
+small{opacity:.8}p{padding:16px;max-width:31em;font-size:15px;line-height:1.55;text-align:center;color:#d4dce6}
+</style></head>
+<body><header><button id="toggle">Показать экран</button>
+<select aria-label="Качество" id="mode"><option value="preview">Обзор · раз в 3 с</option><option value="live">Эфир · 1280</option><option value="large">Детали · 1920</option></select>
+<button id="focus">Фокус</button><button id="window">В отдельное окно</button><button id="rdp">Управлять через RDP</button></header>
+<main><p id="msg">На удалённом ПК выбери монитор и разреши показ на 15 минут. Кнопка «Стоп» будет видна на обоих устройствах.</p><img hidden alt="Рабочий стол" id="screen"></main>
+<footer><span id="status">Просмотр выключен</span><small>Без записи · нажми на кадр для увеличения</small></footer>
+<script nonce="@nonce@">
+const api=acquireVsCodeApi(),$=s=>document.getElementById(s),send=(action,mode)=>api.postMessage({action,mode});
+let active=false,timer;
+const frame=()=>{timer=null;if(active&&!document.hidden)send("frame",$("mode").value);};
+$("mode").onchange=()=>{if(active&&timer){clearTimeout(timer);frame();}};
+const label=()=>$("status").textContent="Кадр в "+new Date().toLocaleTimeString("ru-RU");
+$("toggle").onclick=()=>send(active?"stop":"start");
+$("screen").onclick=()=>$("screen").classList.toggle("zoom");
+for(const id of ["rdp","focus","window"])$(id).onclick=()=>send(id);
+window.addEventListener("message",e=>{
+ const m=e.data;
+ clearTimeout(timer);timer=null;
+ if(m.started||m.stopped){
+   active=!!m.started;$("toggle").classList.toggle("on",active);
+   $("toggle").textContent=active?"Стоп":"Показать экран";
+   $("msg").hidden=false;$("screen").hidden=true;$("screen").removeAttribute("src");$("screen").classList.remove("zoom");
+   $("msg").textContent=m.reason||(active?"Подключаюсь…":"Показ остановлен.");
+   $("status").textContent=active?"Подключение":"Просмотр выключен";
+   if(active)frame();
+ }else if(active&&(m.waiting||m.image)){
+   if(m.waiting)$("msg").textContent="Подтверди показ на удалённом ПК…";
+   else{$("msg").hidden=true;$("screen").hidden=false;$("screen").src=m.image;label();}
+   timer=setTimeout(frame,m.waiting?600:$("mode").value==="preview"?3000:100);
+ }
+});
+document.addEventListener("visibilitychange",()=>{if(document.hidden)send("stop");});
+</script></body></html>

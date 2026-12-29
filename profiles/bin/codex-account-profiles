@@ -1,0 +1,610 @@
+#!/usr/bin/env node
+
+// The VS Code extension can use this launcher as the Codex CLI executable.
+// Account selection is performed before the CLI process starts.
+const { spawnCodex } = require("./codex-process");
+const { randomUUID } = require("node:crypto");
+const { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync } = require("node:fs");
+const { createInterface } = require("node:readline");
+const { homedir } = require("node:os");
+const { dirname, join, relative } = require("node:path");
+const { ensureWritableAuthHome } = require("./auth-home");
+const { prepareSharedHome } = require("./shared-home");
+const { createTurnLifecycle } = require("./turn-lifecycle");
+const { sessionEvent } = require("./session-failure");
+const { createConversationState, isMissingRollout } = require("./conversation-state");
+const { resolveDataDir, runtimeDataDir, hostRuntimeDir, launcherHost } = require("./data-dir");
+const { readNativeRegistry, readHostSelection } = require("./native-registry");
+
+// VS Code's Electron executable can run this script as Node during login.
+// Do not leak that mode to Codex or to the browser it opens for authentication.
+delete process.env.ELECTRON_RUN_AS_NODE;
+
+function start(home, cleanup = () => {}, runtime = {}, extraArgs = []) {
+  const child = spawnCodex([...extraArgs, ...process.argv.slice(2)], {
+    stdio: ["inherit", "inherit", "pipe"],
+    env: { ...process.env, CODEX_HOME: home },
+  });
+  if (runtime.dataDir) {
+    try { writeFileSync(join(runtime.dataDir, "codex.pid"), String(child.pid), { mode: 0o600 }); } catch { /* Best effort runtime metadata. */ }
+  }
+  child.stderr.pipe(process.stderr, { end: false });
+  child.once("error", () => { process.stderr.write("Could not start Codex. Check that codex is on PATH.\n"); process.exitCode = 1; });
+  for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => { try { child.kill(signal); } catch {} });
+  child.on("exit", (code, signal) => {
+    cleanup();
+    if (runtime.dataDir) {
+      removePidFileIfOwned(runtime.dataDir, child.pid);
+    }
+    if (signal) process.exit(signal === "SIGINT" ? 130 : 143);
+    else process.exit(code ?? 1);
+  });
+}
+
+function recordCurrentAccount(dataDir, account, runtimeId) {
+  try {
+    writeJsonAtomicSync(join(dataDir, "current-account.json"), { accountId: account.id, name: account.name, startedAt: Date.now(), runtimeId });
+    if (!runtimeId) writeJsonAtomicSync(join(dataDir, "selection.json"), { accountId: account.id });
+  } catch { /* Runtime status is best effort. */ }
+}
+
+function writeJsonAtomicSync(file, value) {
+  const temp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  writeFileSync(temp, JSON.stringify(value, null, 2), { mode: 0o600 });
+  renameSync(temp, file);
+}
+
+function removePidFileIfOwned(dataDir, pid) {
+  try {
+    const pidPath = join(dataDir, "codex.pid");
+    if (Number(readFileSync(pidPath, "utf8")) === pid) unlinkSync(pidPath);
+  } catch { /* Runtime metadata may already be gone. */ }
+}
+
+function stopBackendProcess(backendChild, timeoutMs = 5000) {
+  if (!backendChild || backendChild.exitCode !== null || backendChild.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    let termTimer;
+    let forceTimer;
+    const finish = () => {
+      clearTimeout(termTimer);
+      clearTimeout(forceTimer);
+      resolve();
+    };
+    backendChild.once("exit", finish);
+    try { backendChild.kill("SIGTERM"); } catch { finish(); return; }
+    termTimer = setTimeout(() => {
+      try { backendChild.kill("SIGKILL"); } catch { finish(); return; }
+      forceTimer = setTimeout(finish, 1000);
+    }, timeoutMs);
+  });
+}
+
+function startProxy(dataDir, selected, accounts, backendArgs, registryDir, owner, accountTimeoutMs = 60000) {
+  let current = selected;
+  const runtimeId = owner && randomUUID();
+  const proxyStartedAt = Math.round(Date.now() - process.uptime() * 1000);
+  let confirmedId;
+  let identityError;
+  let authFailure;
+  let child;
+  let shared;
+  let initRequest;
+  let initializedMessage;
+  let clientInitialized = false;
+  let switching = false;
+  let lastSwitchError;
+  const turnLifecycle = createTurnLifecycle();
+  let deferredSwitchTimer;
+  let clientQueue = Promise.resolve();
+  let recovering = false;
+  let proxyClosing = false;
+  const conversations = createConversationState();
+  let restoring = false;
+  const pendingRequests = new Map();
+  const internalRequests = new Map();
+  const pendingSince = new Map();
+  const ignoredReplies = new Set();
+  const isReadOnly = (method) => /\/(?:read|list|get|status)$/.test(method || "");
+  const canSwitch = () => !restoring && turnLifecycle.isIdle() && ![...pendingRequests.values()].some((request) => !isReadOnly(request.method));
+  const rejectPending = (id, message) => {
+    pendingRequests.delete(id);
+    pendingSince.delete(id);
+    ignoredReplies.add(id);
+    if (ignoredReplies.size > 1000) ignoredReplies.delete(ignoredReplies.values().next().value);
+    process.stdout.write(JSON.stringify({ id, error: { code: -32603, message } }) + "\n");
+  };
+
+  const reloadAccounts = () => {
+    const registry = JSON.parse(readFileSync(join(registryDir, "accounts.json"), "utf8"));
+    const registered = Array.isArray(registry) ? registry : registry.accounts;
+    if (!Array.isArray(registered)) throw new Error("Account registry has no accounts array");
+    accounts = registered.filter((account) => account && account.enabled !== false && existsSync(account.codexHome));
+    return accounts;
+  };
+
+  function publishIdentity(account, result) {
+    const identity = result?.account;
+    const authMode = identity?.type === "apiKey" ? "apiKey" : identity?.type === "chatgpt" ? "chatgpt" : null;
+    if (!authMode || (account.email && (typeof identity.email !== "string" || identity.email.toLowerCase() !== account.email.toLowerCase()))) {
+      throw new Error("Codex did not confirm the expected authorization for this profile.");
+    }
+    confirmedId = account.id;
+    identityError = undefined;
+    recordCurrentAccount(dataDir, account, runtimeId);
+    writeRuntime();
+    return { authMode, planType: identity.planType ?? null };
+  }
+
+  function reportIdentityError(error) {
+    confirmedId = undefined;
+    identityError = error;
+    writeRuntime();
+  }
+
+  function notifyAccountUpdated(auth) {
+    if (auth) process.stdout.write(JSON.stringify({ method: "account/updated", params: auth }) + "\n");
+  }
+
+
+
+  const consumePendingSwitchRequest = async () => {
+    if (!canSwitch() || switching || (owner && !clientInitialized)) return false;
+    const requestPath = join(dataDir, "switch-request.json");
+    const claimedPath = join(dataDir, `.switch-request-${process.pid}.json`);
+    if (owner) {
+      try {
+        if (JSON.parse(readFileSync(requestPath, "utf8")).runtimeId !== runtimeId) return false;
+      } catch { return false; }
+    }
+    try { renameSync(requestPath, claimedPath); } catch (error) {
+      if (error.code !== "ENOENT") process.stderr.write("Could not read a pending Codex switch.\n");
+      return false;
+    }
+    let request;
+    try {
+      request = JSON.parse(readFileSync(claimedPath, "utf8"));
+      if (owner && request.runtimeId !== runtimeId) return false;
+      if (request.expectedSourceId && request.expectedSourceId !== current.id)
+        throw new Error("The current profile changed.");
+      reloadAccounts();
+      const available = accounts.some((account) => account.id === request.accountId);
+      writeJsonAtomicSync(join(dataDir, "switch-progress.json"), { ...request, phase: "switching", updatedAt: Date.now(), launcherPid: process.pid });
+      if (available && owner && request.accountId === current.id && confirmedId !== current.id) {
+        const backend = child;
+        const identity = await callBackend("account/read", { refreshToken: false }, accountTimeoutMs);
+        if (backend !== child || proxyClosing) throw new Error("Codex disconnected while checking authorization.");
+        notifyAccountUpdated(publishIdentity(current, identity));
+      }
+      const switched = available && (request.accountId === current.id || await switchBackend(request.accountId));
+      writeJsonAtomicSync(join(dataDir, "switch-result.json"), {
+        accountId: request.accountId,
+        requestId: request.requestId,
+        runtimeId,
+        success: Boolean(switched),
+        completedAt: Date.now(),
+        error: switched ? undefined : available ? lastSwitchError || "Backend switch failed" : "Account is unavailable",
+      });
+      return Boolean(switched);
+    } catch (error) {
+      if (request?.accountId) writeJsonAtomicSync(join(dataDir, "switch-result.json"), {
+        accountId: request.accountId, requestId: request.requestId, runtimeId, success: false, completedAt: Date.now(), error: "Could not process the profile switch",
+      });
+      process.stderr.write("Could not process a pending Codex switch.\n");
+      return false;
+    } finally {
+      try { unlinkSync(claimedPath); } catch {}
+    }
+  };
+
+  const spawnBackend = (account, replay, requireIdentity = false) => new Promise((resolve, reject) => {
+    if (owner) { confirmedId = undefined; identityError = undefined; writeRuntime(); }
+    const backendShared = prepareSharedHome(account.codexHome);
+    const backendChild = spawnCodex([...backendShared.args, ...backendArgs], {
+      env: { ...process.env, CODEX_HOME: backendShared.home },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    shared = backendShared;
+    child = backendChild;
+    try { writeFileSync(join(dataDir, "codex.pid"), String(backendChild.pid), { mode: 0o600 }); } catch { /* Best effort runtime metadata. */ }
+    const replayReplies = new Map();
+    const timeout = setTimeout(() => reject(new Error("Codex backend initialization or conversation restoration timed out")), 15000);
+    const rl = createInterface({ input: backendChild.stdout });
+    rl.on("line", (line) => {
+      if (backendChild !== child) return;
+      let message;
+      try { message = JSON.parse(line); } catch { process.stdout.write(line + "\n"); return; }
+      if (!message.method && ignoredReplies.has(message.id)) { ignoredReplies.delete(message.id); return; }
+      if (!message.method && internalRequests.has(message.id)) {
+        const reply = internalRequests.get(message.id);
+        internalRequests.delete(message.id);
+        clearTimeout(reply.timer);
+        if (message.error) reply.reject(new Error(message.error.message || "Could not restore the requested conversation"));
+        else reply.resolve(message.result);
+        return;
+      }
+      if (!message.method && replayReplies.has(message.id)) {
+        const reply = replayReplies.get(message.id);
+        replayReplies.delete(message.id);
+        if (message.error) {
+          const error = new Error(message.error.message || "Codex could not restore a conversation");
+          error.code = message.error.code;
+          reply.reject(error);
+        } else reply.resolve(message.result);
+        return;
+      }
+      if (!message.method && message.id === initRequest?.id) {
+        if (message.error) {
+          clearTimeout(timeout);
+          reject(new Error("Codex initialization failed"));
+          return;
+        }
+        if (!replay) {
+          clearTimeout(timeout);
+          // The original client owns the initial handshake. Identity is confirmed
+          // from its account/read reply, without inserting traffic into bootstrap.
+          if (!owner) recordCurrentAccount(dataDir, account);
+          process.stdout.write(line + "\n");
+          clientInitialized = true;
+          resolve();
+          return;
+        }
+        const notification = initializedMessage ?? (owner ? { method: "initialized" } : undefined);
+        if (notification) backendChild.stdin.write(JSON.stringify(notification) + "\n");
+        restoring = true;
+        conversations.resetLoaded();
+        const restored = conversations.records().map((record) => {
+          const replayId = `codex-account-profiles-replay-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+          const reply = new Promise((resolve, reject) => replayReplies.set(replayId, { resolve, reject }));
+          backendChild.stdin.write(JSON.stringify({ method: "thread/resume", params: conversations.resume(record), id: replayId }) + "\n");
+          return reply.then((result) => {
+            conversations.attach(record, result?.thread?.id || record.backendId);
+          }).catch((error) => {
+            // A closed/empty tab must not veto changing the account. It can be
+            // resumed or recreated when the client next uses that conversation.
+            if (!isMissingRollout(error)) throw new Error("Codex could not restore a conversation; the previous account will be recovered.");
+          });
+        });
+        Promise.all(restored).then(async () => {
+          clearTimeout(timeout);
+          if (owner) {
+            try {
+              const identity = await callBackend("account/read", { refreshToken: false }, accountTimeoutMs);
+              if (child !== backendChild || proxyClosing) throw new Error("Codex backend disconnected while checking authorization.");
+              return publishIdentity(account, identity);
+            } catch (error) {
+              if (requireIdentity || child !== backendChild || proxyClosing) throw error;
+              reportIdentityError("Could not verify the account reported by Codex.");
+            }
+            return;
+          }
+          recordCurrentAccount(dataDir, account);
+        }).finally(() => { restoring = false; clearTimeout(timeout); }).then(resolve, reject);
+        return;
+      }
+      const request = !message.method && pendingRequests.get(message.id);
+      if (owner && !switching && !restoring && account.id === current.id) {
+        const event = sessionEvent(message, request?.method);
+        if (event === "clear") authFailure = undefined;
+        else if (event && (!authFailure || authFailure.issue !== event)) {
+          authFailure = { accountId: account.id, issue: event, at: Date.now() };
+        }
+      }
+      if (request) {
+        pendingRequests.delete(message.id);
+        pendingSince.delete(message.id);
+        if (owner && request.method === "account/read" && !switching) {
+          try {
+            if (message.error) throw new Error();
+            publishIdentity(account, message.result);
+          } catch { reportIdentityError("Could not verify the account reported by Codex."); }
+        }
+        if (!message.error) {
+          conversations.remember(request, message.result);
+          conversations.noteRequest(request);
+          if (["thread/archive", "thread/unsubscribe"].includes(request.method)) conversations.remove(request.params?.threadId);
+        }
+      }
+      if (owner && !switching && message.method === "account/updated" && message.params?.authMode === null) {
+        reportIdentityError("Codex reported that no account is signed in.");
+      }
+      message = conversations.toClient(message);
+      turnLifecycle.recordBackendMessage(message);
+      const unverifiedAccountEvent = owner && switching && message.method === "account/updated";
+      if ((!restoring || message.id !== undefined) && !unverifiedAccountEvent) process.stdout.write(JSON.stringify(message) + "\n");
+      if (canSwitch()) schedulePendingSwitch();
+    });
+    backendChild.stderr.pipe(process.stderr, { end: false });
+    backendChild.once("error", reject);
+    backendChild.once("exit", (code, signal) => {
+      clearTimeout(timeout);
+      removePidFileIfOwned(dataDir, backendChild.pid);
+      reject(new Error(`Codex backend exited during initialization or restoration (${signal || code || "unknown"})`));
+      for (const reply of replayReplies.values()) reply.reject(new Error("Codex backend exited"));
+      replayReplies.clear();
+      for (const [id, reply] of internalRequests) {
+        if (reply.backend !== backendChild) continue;
+        clearTimeout(reply.timer);
+        internalRequests.delete(id);
+        reply.reject(new Error("Codex backend exited"));
+      }
+      if (backendChild !== child || switching) return;
+      try { backendShared.cleanup(); } catch {}
+      child = undefined;
+      shared = undefined;
+      if (owner) reportIdentityError("Codex disconnected. Waiting for the backend to restart.");
+      for (const id of pendingRequests.keys()) process.stdout.write(JSON.stringify({ id, error: { code: -32603, message: "Codex backend exited; retry the request after reconnection." } }) + "\n");
+      pendingRequests.clear();
+      pendingSince.clear();
+      turnLifecycle.reset();
+      void recoverUnexpectedBackend(account, signal || code || "unknown");
+    });
+    if (initRequest) {
+      backendChild.stdin.write(JSON.stringify(initRequest) + "\n");
+    }
+  });
+
+  async function recoverUnexpectedBackend(account, reason) {
+    if (recovering || switching || proxyClosing) return;
+    recovering = true;
+    switching = true;
+    process.stderr.write(`Codex backend exited unexpectedly (${reason}); restarting it behind the proxy.\n`);
+    try {
+      while (!proxyClosing) {
+        try {
+          notifyAccountUpdated(await spawnBackend(account, true));
+          process.stderr.write("Codex backend restarted successfully.\n");
+          return;
+        } catch (error) {
+          const failedChild = child;
+          const failedShared = shared;
+          await stopBackendProcess(failedChild).catch(() => undefined);
+          try { failedShared?.cleanup(); } catch {}
+          if (child === failedChild) child = undefined;
+          if (shared === failedShared) shared = undefined;
+          process.stderr.write(`Codex backend restart failed: ${error}; retrying.\n`);
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+      }
+    } finally {
+      switching = false;
+      recovering = false;
+    }
+  }
+
+  const callBackend = (method, params, timeoutMs = 15000) => new Promise((resolve, reject) => {
+    if (!child?.stdin.writable) return reject(new Error("Codex backend is unavailable."));
+    const id = `codex-account-profiles-internal-${randomUUID()}`;
+    const timer = setTimeout(() => { internalRequests.delete(id); reject(new Error(`Codex ${method} request timed out`)); }, timeoutMs);
+    internalRequests.set(id, { resolve, reject, timer, backend: child });
+    child.stdin.write(JSON.stringify({ id, method, params }) + "\n");
+  });
+
+  const ensureConversation = async (message) => {
+    const record = conversations.get(message.params?.threadId);
+    if (!record || record.loaded || ["thread/archive", "thread/unsubscribe"].includes(message.method)) return;
+    restoring = true;
+    try {
+      let result;
+      try { result = await callBackend("thread/resume", conversations.resume(record)); }
+      catch (error) {
+        if (!isMissingRollout(error) || record.hasTurns || !record.startParams) throw error;
+        // Empty conversations have no persisted rollout yet. Recreate only the
+        // empty session and keep its original client identity via protocol mapping.
+        result = await callBackend("thread/start", record.startParams);
+      }
+      conversations.attach(record, result.thread.id);
+    } finally { restoring = false; }
+  };
+
+  const switchBackend = async (requestedId) => {
+    if (!requestedId || !canSwitch() || switching) return false;
+    switching = true;
+    lastSwitchError = undefined;
+    const previousAccount = current;
+    const previousChild = child;
+    const previousShared = shared;
+    let previousStopped = false;
+    try {
+      const replacement = accounts.find(account => account.id === requestedId && account.id !== current.id);
+      if (!replacement) return false;
+      // Release native conversation writer locks before resuming in the new
+      // account. Never read full histories just to decide whether to switch.
+      for (const id of pendingRequests.keys()) rejectPending(id, "Codex is changing accounts. Retry this request after the switch.");
+      previousStopped = true;
+      await stopBackendProcess(previousChild);
+      const auth = await spawnBackend(replacement, true, true);
+      current = replacement;
+      authFailure = undefined;
+      notifyAccountUpdated(auth);
+      return true;
+    } catch (error) {
+      lastSwitchError = error.message || "Backend switch failed";
+      current = previousAccount;
+      if (child !== previousChild) {
+        const failedChild = child;
+        const failedShared = shared;
+        await stopBackendProcess(failedChild).catch(() => undefined);
+        try { failedShared?.cleanup(); } catch {}
+      }
+      child = previousChild;
+      shared = previousShared;
+      if (!previousStopped && previousChild && previousChild.exitCode === null && previousChild.signalCode === null) {
+        try { writeFileSync(join(dataDir, "codex.pid"), String(previousChild.pid), { mode: 0o600 }); } catch {}
+        if (!owner) recordCurrentAccount(dataDir, previousAccount);
+      } else {
+        child = undefined;
+        shared = undefined;
+        try { notifyAccountUpdated(await spawnBackend(previousAccount, true)); } catch (restoreError) {
+          if (owner) reportIdentityError("Could not verify the restored Codex profile.");
+          process.stderr.write(`Codex previous backend restore failed: ${restoreError}\n`);
+        }
+      }
+      process.stderr.write(`Codex account switch failed: ${error}\n`);
+      return false;
+    } finally {
+      switching = false;
+    }
+  };
+
+  const schedulePendingSwitch = () => {
+    if (deferredSwitchTimer || !canSwitch() || switching) return;
+    deferredSwitchTimer = setTimeout(async () => {
+      deferredSwitchTimer = undefined;
+      if (!canSwitch() || switching) return;
+      await consumePendingSwitchRequest();
+    }, 100);
+  };
+
+  const writeRuntime = () => {
+    for (const [id, startedAt] of pendingSince) {
+      const request = pendingRequests.get(id);
+      if (request && isReadOnly(request.method) && Date.now() - startedAt >= 30000) rejectPending(id, "Codex did not answer this read request in time. Retry the request.");
+    }
+    try { writeJsonAtomicSync(join(dataDir, "launcher.json"), {
+      pid: process.pid, hostPid: owner?.hostPid ?? process.ppid, runtimeId, updatedAt: Date.now(), startedAt: proxyStartedAt,
+      version: "0.5.9",
+      authFailure: owner && !switching && authFailure?.accountId === current.id ? authFailure : undefined,
+      phase: switching ? "switching" : canSwitch() ? "idle" : "busy",
+      accountId: owner ? confirmedId : current.id, error: identityError, activeTurns: !turnLifecycle.isIdle(),
+    }); } catch {}
+    if (!canSwitch() && !switching) {
+      try {
+        const request = JSON.parse(readFileSync(join(dataDir, "switch-request.json"), "utf8"));
+        writeJsonAtomicSync(join(dataDir, "switch-progress.json"), { ...request, phase: "waiting", updatedAt: Date.now(), launcherPid: process.pid });
+      } catch {}
+    }
+  };
+  writeRuntime();
+  const heartbeat = setInterval(writeRuntime, 1000);
+  const pendingSwitchTimer = setInterval(() => {
+    if (switching || !canSwitch()) return;
+    void consumePendingSwitchRequest().catch((error) => {
+      process.stderr.write(`Codex pending switch failed: ${error}\n`);
+    });
+  }, 500);
+
+  const client = createInterface({ input: process.stdin });
+  const handleClientLine = async (line, requestedAccount, changingAccount) => {
+    let message;
+    try { message = JSON.parse(line); } catch { return; }
+    if (message.method === "initialize") {
+      initRequest = message;
+      await spawnBackend(current, false);
+      return;
+    }
+    if (message.method === "initialized") initializedMessage = message;
+    const submitsTurn = message.method === "turn/start" || message.method === "turn/steer";
+    const rejectTurn = () => {
+      if (message.id !== undefined) process.stdout.write(JSON.stringify({ id: message.id, error: {
+        code: -32603, message: "Codex changed profiles before this message was sent. Submit a new request when ready.",
+      } }) + "\n");
+    };
+    if (submitsTurn && (changingAccount || switching || current.id !== requestedAccount)) return rejectTurn();
+    while (switching) await new Promise((resolve) => setTimeout(resolve, 50));
+    if (child?.stdin.writable) {
+      try { await ensureConversation(message); }
+      catch {
+        if (message.id !== undefined) process.stdout.write(JSON.stringify({ id: message.id, error: { code: -32603, message: "This conversation could not be restored. Reopen it from history and retry; the selected account remains active." } }) + "\n");
+        return;
+      }
+      turnLifecycle.recordClientMessage(message);
+      if (message.id !== undefined && message.method) {
+        ignoredReplies.delete(message.id);
+        pendingRequests.set(message.id, message);
+        pendingSince.set(message.id, Date.now());
+      }
+      child.stdin.write(JSON.stringify(conversations.toBackend(message)) + "\n");
+    } else if (message.id !== undefined && message.method) {
+      process.stdout.write(JSON.stringify({ id: message.id, error: { code: -32603, message: "Codex backend is unavailable; retry the request." } }) + "\n");
+    }
+  };
+  client.on("line", (line) => {
+    try {
+      const response = JSON.parse(line);
+      if (response.id !== undefined && !response.method) {
+        if (child?.stdin.writable) child.stdin.write(line + "\n");
+        return;
+      }
+    } catch {}
+    const requestedAccount = current.id;
+    const changingAccount = switching;
+    clientQueue = clientQueue.then(() => handleClientLine(line, requestedAccount, changingAccount)).catch((error) => {
+      process.stderr.write(`Codex client message failed: ${error}\n`);
+    });
+  });
+  const close = async () => {
+    if (proxyClosing) return;
+    proxyClosing = true;
+    clearInterval(pendingSwitchTimer);
+    clearInterval(heartbeat);
+    const launcherFile = join(dataDir, "launcher.json");
+    try {
+      const launcher = JSON.parse(readFileSync(launcherFile, "utf8"));
+      if (launcher.pid === process.pid && launcher.runtimeId === runtimeId) unlinkSync(launcherFile);
+    } catch { /* The launcher record may already have been replaced. */ }
+    clearTimeout(deferredSwitchTimer);
+    await stopBackendProcess(child);
+    try { shared?.cleanup(); } catch {}
+    process.exit(0);
+  };
+  process.stdin.on("end", () => void close());
+  process.on("SIGTERM", () => void close());
+  process.on("SIGINT", () => void close());
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  if (args.includes("login") || process.env.CODEX_ACCOUNT_PROFILES_DISABLE === "1") {
+    const home = process.env.CODEX_HOME || join(homedir(), ".codex");
+    ensureWritableAuthHome(home);
+    start(home, undefined, undefined, ["-c", 'cli_auth_credentials_store="file"']);
+    return;
+  }
+  const registryDir = resolveDataDir();
+  const nativeAppServer = args.includes("app-server")
+    && process.env.CODEX_ACCOUNT_PROFILES_NATIVE_INTEGRATION === "1"
+    && Number(process.env.CODEX_ACCOUNT_PROFILES_LAUNCHER_PID) === process.ppid;
+  const managed = args.includes("app-server") && (nativeAppServer || relative(join(registryDir, "bin"), __dirname) === "");
+  const owner = managed ? launcherHost() : undefined;
+  const dataDir = owner ? hostRuntimeDir(registryDir, owner.hostPid) : runtimeDataDir(registryDir);
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const [registry, hostPreference] = await Promise.all([
+    readNativeRegistry(registryDir, { waitMs: nativeAppServer ? 5000 : 0 }),
+    owner ? readHostSelection(dataDir, owner) : undefined,
+  ]);
+  const seconds = Number(registry.accountRequestTimeoutSeconds ?? 60);
+  const accountTimeoutMs = 1000 * (Number.isFinite(seconds) ? Math.min(300, Math.max(1, seconds)) : 60);
+  if (Object.hasOwn(registry, "cliFallback")) {
+    if (typeof registry.cliFallback === "string" && existsSync(registry.cliFallback)) {
+      process.env.CODEX_ACCOUNT_PROFILES_FALLBACK_CLI = registry.cliFallback;
+    } else delete process.env.CODEX_ACCOUNT_PROFILES_FALLBACK_CLI;
+  }
+  let accounts = Array.isArray(registry) ? registry : (registry.accounts || []);
+  accounts = accounts.filter((account) => account.enabled !== false && existsSync(account.codexHome));
+  if (!accounts.length) {
+    start(process.env.CODEX_HOME || join(homedir(), ".codex"));
+    return;
+  }
+  let preference = hostPreference;
+  if (!owner) {
+    try { preference = JSON.parse(readFileSync(join(dataDir, "selection.json"), "utf8")).accountId; } catch {}
+  }
+
+  const explicitId = process.env.CODEX_ACCOUNT_PROFILES_ACCOUNT_ID;
+  if (nativeAppServer && !explicitId && hostPreference === null && accounts.length > 1)
+    throw new Error("No profile selection from this VS Code window. Check Account Profiles and reload the window.");
+  const chosenId = explicitId || preference || registry.forcedAccountId;
+  const selected = accounts.find(account => account.id === chosenId) || (explicitId || (nativeAppServer && hostPreference) ? undefined : accounts[0]);
+  if (!selected) throw new Error("The selected profile is unavailable");
+  if (args.includes("app-server")) {
+    startProxy(dataDir, selected, accounts, args, registryDir, owner, accountTimeoutMs);
+  } else {
+    recordCurrentAccount(dataDir, selected);
+    const shared = prepareSharedHome(selected.codexHome);
+    start(shared.home, shared.cleanup, { dataDir, accountId: selected.id }, shared.args);
+  }
+}
+
+void main().catch((error) => { process.stderr.write(`Codex launcher failed: ${error.message}\n`); process.exitCode = 1; });

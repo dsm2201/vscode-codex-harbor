@@ -1,0 +1,41 @@
+"use strict";
+// Check the tracked sources and the actual VSIX before signing a release.
+// Review new sources manually as well. This is a guard against accidental inclusion.
+const path=require("node:path"),fs=require("node:fs"),{execFileSync}=require("node:child_process");
+const assert=require("node:assert/strict");
+const cwd=path.resolve(__dirname,".."),opts={cwd,windowsHide:true,maxBuffer:32*1024*1024};
+const tracked=execFileSync("git",["ls-files","-z"],opts).toString().split("\0").filter(Boolean);
+const vsix=path.join(cwd,"release","codex-handoff-"+require("../package.json").version+".vsix");
+const tar=(...args)=>execFileSync("tar.exe",args,opts);
+const files=tar("-tf",vsix).toString().trim().split(/\r?\n/);
+const forbidden=/(?:^|\/)(?:\.git|\.env(?:\..*)?|\.codex|\.ssh|\.agents|node_modules|accounts\.json|auth\.json|settings\.json|PROJECT_CONTEXT\.md|AGENTS\.md|\.share-codex-skills|logs?|history|memories|sessions|runtime|peers\.txt|credentials)(?:\/|$)|\.(?:pfx|p12|key|pem|log|jsonl|sqlite\d*|db|rdp|zip|vsix|sig)$/i;
+for(const name of [...files,...tracked]){
+    if(forbidden.test(name)||name.includes("..")||path.isAbsolute(name))throw Error("Unexpected file "+name);
+}
+for(const name of files){
+    if(name.endsWith(".exe"))assert.match(name,/^extension\/(?:assets\/(?:CodexHandoff|HandoffRelay|HandoffDesktop|HandoffView|WindowDock)|profiles\/bin\/windows-x64\/codex-account-profiles)\.exe$/);
+}
+for(const file of ["readme.md","changelog.md","THIRD_PARTY.md","assets/harbor.png","lib/harbor.js","lib/releases.js","lib/release-key.json","ui/harbor.html",
+    "profiles/LICENSE","assets/qrcode.LICENSE","skills/extension.js","skills/ui/panel.js","profiles/dist/extension.js","profiles/bin/codex-account-profiles","profiles/bin/windows-x64/codex-account-profiles.exe"]){
+    assert.ok(files.includes("extension/"+file),"Missing "+file);
+}
+const signals=[
+    /-----BEGIN [\w ]*PRIVATE KEY-----/,
+    /(?:gh[pousr]_|github_pat_|sk-(?:proj-)?)[A-Za-z0-9_-]{26,}/,
+    /\b(?:eyJ[A-Za-z0-9_-]{18,}\.){2}[A-Za-z0-9_-]{10,}/,
+    /\b(?:DESKTOP|LAPTOP)-[A-Z0-9]{7}\b/,
+    /[\\/]Users[\\/]+[^"\\/\s]{2,40}[\\/]+AppData[\\/]+Roaming[\\/]+Code[\\/]+User[\\/]+globalStorage/i,
+    /\b[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/i
+];
+function scan(data,file){
+    for(const [i,s] of signals.entries())if(s.test(data))throw Error("Review pattern "+i+" in "+file);
+}
+for(const file of tracked){
+    if(fs.lstatSync(path.join(cwd,file)).isSymbolicLink())throw Error("Unexpected symlink "+file);
+    if(!file.endsWith(".png"))scan(fs.readFileSync(path.join(cwd,file),"utf8"),file);
+}
+const bytes=tar("-xOf",vsix);
+scan(bytes.toString("utf8"),"VSIX");
+scan(bytes.toString("utf16le"),"VSIX");
+scan(bytes.subarray(1).toString("utf16le"),"VSIX");
+console.log("Inspected",tracked.length,"tracked files and",files.length,"VSIX entries");

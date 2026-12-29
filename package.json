@@ -1,0 +1,410 @@
+{
+  "name": "codex-handoff",
+  "displayName": "Codex Harbor",
+  "description": "Accounts, chat history, project skills and multi-PC workspaces for Codex in VS Code on Windows x64.",
+  "publisher": "dsm2201",
+  "version": "2.0.0",
+  "author": "dsm2201",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dsm2201/vscode-codex-harbor.git"
+  },
+  "homepage": "https://github.com/dsm2201/vscode-codex-harbor",
+  "bugs": {
+    "url": "https://github.com/dsm2201/vscode-codex-harbor/issues"
+  },
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "extensionKind": [
+    "ui"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "*",
+    "onUri"
+  ],
+  "categories": [
+    "Other"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1",
+    "@types/node": "22.15.30",
+    "@types/vscode": "1.96.0",
+    "typescript": "5.8.3"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js desk/test/*.test.js skills/test/*.test.js profiles/test/*.test.js",
+    "test:ui": "node desk/test/check-ui.js",
+    "bench:desk": "node desk/test/bench.js",
+    "build": "npm run compile && node scripts/build.js",
+    "compile": "tsc -p profiles && node profiles/native/build-windows.js",
+    "release": "node scripts/release.js",
+    "audit": "node scripts/audit.js",
+    "test:harbor": "node test/harbor-smoke.js"
+  },
+  "contributes": {
+    "configuration": [
+      {
+        "title": "Codex Harbor · Чаты",
+        "properties": {
+          "codexHandoff.windowsAlerts": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "Уведомления Windows о запросах, завершении, ошибках и потере связи, когда окно Handoff Desk не в фокусе."
+          },
+          "codexHandoff.openOnStartup": {
+            "type": "boolean",
+            "default": false,
+            "scope": "application",
+            "description": "Открывать мастер окружения при запуске окна VS Code."
+          },
+          "codexHandoff.transferAt": {
+            "type": "integer",
+            "default": 80,
+            "enum": [
+              0,
+              60,
+              70,
+              75,
+              80,
+              85,
+              90,
+              95
+            ],
+            "scope": "application",
+            "description": "Перенос в новый чат после завершения ответа при заполнении контекста в процентах. 0 отключает наблюдение. Применяется при новом запуске окна. Перенос использует один запрос Codex."
+          },
+          "codexHandoff.archiveAfterTransfer": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "После успешного переноса в Desk архивировать исходный чат и закрывать его вкладку. Закреплённые вкладки и вкладки с несохранёнными изменениями VS Code остаются открытыми."
+          },
+          "codexHandoff.actionAlerts": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "Уведомлять, когда чат Handoff Desk ждёт подтверждения или ответа. Индикатор в строке состояния остаётся видимым."
+          },
+          "codexHandoff.sessionAlerts": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "Показывать уведомления при блокировке, выходе или потере связи с открытым в Handoff Desk компьютером."
+          }
+        }
+      },
+      {
+        "title": "Codex Harbor · Аккаунты",
+        "properties": {
+          "codexAccountProfiles.cacheTtlSeconds": {
+            "type": "number",
+            "default": 60,
+            "minimum": 5,
+            "maximum": 3600,
+            "description": "How long cached rate-limit data may be reused."
+          },
+          "codexAccountProfiles.accountRequestTimeoutSeconds": {
+            "type": "number",
+            "default": 60,
+            "minimum": 1,
+            "maximum": 300,
+            "description": "Time to wait for an account app-server reply after initialization."
+          },
+          "codexAccountProfiles.refreshIntervalSeconds": {
+            "type": "number",
+            "default": 60,
+            "minimum": 10,
+            "maximum": 3600,
+            "description": "How often enabled account limits are refreshed in the background."
+          },
+          "codexAccountProfiles.showStatusBar": {
+            "type": "boolean",
+            "default": true,
+            "description": "Show the active Codex account and cached quota in the VS Code status bar."
+          },
+          "codexAccountProfiles.backgroundTokenRefresh": {
+            "type": "boolean",
+            "default": false,
+            "description": "Refresh saved OAuth access tokens in the background when a refresh token is available. Experimental."
+          },
+          "codexAccountProfiles.accountSortOrder": {
+            "type": "string",
+            "enum": [
+              "current",
+              "nextReset",
+              "available"
+            ],
+            "enumDescriptions": [
+              "Show the current account first.",
+              "Show the earliest upcoming window reset first.",
+              "Show the most remaining quota first."
+            ],
+            "default": "current",
+            "description": "Order accounts in the profile view and reset planner. This never switches accounts automatically."
+          },
+          "codexAccountProfiles.notifyQuotaRenewed": {
+            "type": "boolean",
+            "default": true,
+            "description": "Notify when a new account-local quota renewal is observed. First-run history is not replayed."
+          },
+          "codexAccountProfiles.notifyResetExpiring": {
+            "type": "boolean",
+            "default": true,
+            "description": "Notify once when an available banked reset approaches its reported expiry. No credits are applied automatically."
+          },
+          "codexAccountProfiles.resetExpiryWarningHours": {
+            "type": "number",
+            "default": 24,
+            "minimum": 1,
+            "maximum": 168,
+            "description": "Hours before a reported banked reset expiry to show a notification."
+          },
+          "codexAccountProfiles.recoverySource": {
+            "type": "string",
+            "scope": "application",
+            "default": "Primary",
+            "description": "Имя основного профиля для предложения перехода при сбое входа. Пустое значение отключает предложение. Переход требует подтверждения."
+          },
+          "codexAccountProfiles.recoveryTarget": {
+            "type": "string",
+            "scope": "application",
+            "default": "Backup",
+            "description": "Имя резервного профиля для предложения перехода при сбое входа. Пустое значение отключает предложение. Переход требует подтверждения."
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "codexHandoff.desktop",
+        "category": "Codex Harbor",
+        "title": "%desktop%",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "codexHandoff.screen",
+        "category": "Codex Harbor",
+        "title": "%screen%",
+        "icon": "$(device-desktop)",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.rdp",
+        "category": "Codex Harbor",
+        "title": "%rdp%",
+        "icon": "$(remote)",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.windows",
+        "category": "Codex Harbor",
+        "title": "Три окна · VS Code и два RDP",
+        "icon": "$(multiple-windows)"
+      },
+      {
+        "command": "codexHandoff.projects",
+        "category": "Codex Harbor",
+        "title": "Проекты и восстановление",
+        "icon": "$(repo)"
+      },
+      {
+        "command": "codexHandoff.mobile",
+        "category": "Codex Harbor",
+        "title": "%mobile%",
+        "icon": "$(device-mobile)",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.activity",
+        "category": "Codex Harbor",
+        "title": "%activity%",
+        "icon": "$(pulse)",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.draft",
+        "category": "Codex Harbor",
+        "title": "%draft%",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.rules",
+        "category": "Codex Harbor",
+        "title": "%rules%",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.pick",
+        "category": "Codex Harbor",
+        "title": "%pick%",
+        "icon": "$(list-selection)",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.chatAccount",
+        "category": "Codex Harbor",
+        "title": "%chatAccount%",
+        "icon": "$(account)",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.sessions",
+        "category": "Codex Harbor",
+        "title": "%sessions%",
+        "icon": "$(pulse)",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.attention",
+        "category": "Codex Harbor",
+        "title": "%attention%",
+        "icon": "$(bell)",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.columns",
+        "category": "Codex Harbor",
+        "title": "%columns%",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.panels",
+        "category": "Codex Harbor",
+        "title": "%panels%",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.maximize",
+        "category": "Codex Harbor",
+        "title": "%maximize%",
+        "icon": "$(screen-full)",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.deskReset",
+        "category": "Codex Harbor",
+        "title": "%resetDesk%",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.health",
+        "category": "Codex Harbor",
+        "title": "%status%"
+      },
+      {
+        "command": "codexHandoff.about",
+        "category": "Codex Harbor",
+        "title": "%about%"
+      },
+      {
+        "command": "codexHandoff.setup",
+        "category": "Codex Harbor",
+        "title": "%setup%"
+      },
+      {
+        "command": "codexHandoff.resume",
+        "category": "Codex Harbor",
+        "title": "%legacy%"
+      },
+      {
+        "command": "codexHarbor.open",
+        "title": "Центр управления",
+        "category": "Codex Harbor"
+      },
+      {
+        "command": "codexHarbor.profiles",
+        "title": "Аккаунты",
+        "category": "Codex Harbor"
+      },
+      {
+        "command": "codexHarbor.skills",
+        "title": "Навыки",
+        "category": "Codex Harbor"
+      },
+      {
+        "command": "codexHarbor.updates",
+        "title": "Обновления",
+        "category": "Codex Harbor"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "codexHandoff.focus1",
+        "key": "alt+1",
+        "when": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.focus2",
+        "key": "alt+2",
+        "when": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.focus3",
+        "key": "alt+3",
+        "when": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.maximize",
+        "key": "ctrl+alt+enter",
+        "when": "codexHandoff.inDesk && !inQuickOpen"
+      },
+      {
+        "command": "codexHandoff.maximize",
+        "key": "escape",
+        "when": "codexHandoff.inDesk && editorPartMaximizedEditorGroup && !inQuickOpen && !suggestWidgetVisible && !findWidgetVisible && !notificationCenterVisible"
+      },
+      {
+        "command": "codexHandoff.pick",
+        "key": "ctrl+alt+h",
+        "when": "codexHandoff.inDesk"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "codexHandoff.screen",
+          "when": "codexHandoff.inDesk && resourceScheme == openai-codex",
+          "group": "navigation@3"
+        },
+        {
+          "command": "codexHandoff.rdp",
+          "when": "codexHandoff.inDesk && resourceScheme == openai-codex",
+          "group": "navigation@4"
+        },
+        {
+          "command": "codexHandoff.activity",
+          "when": "codexHandoff.inDesk && resourceScheme == openai-codex",
+          "group": "navigation@5"
+        },
+        {
+          "command": "codexHandoff.chatAccount",
+          "when": "codexHandoff.inDesk && resourceScheme == openai-codex",
+          "group": "navigation@0"
+        },
+        {
+          "command": "codexHandoff.pick",
+          "when": "codexHandoff.inDesk && resourceScheme == openai-codex",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codexHandoff.maximize",
+          "when": "codexHandoff.inDesk && resourceScheme == openai-codex",
+          "group": "navigation@2"
+        }
+      ]
+    }
+  },
+  "icon": "assets/harbor.png",
+  "license": "UNLICENSED"
+}

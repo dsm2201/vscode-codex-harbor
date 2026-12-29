@@ -1,0 +1,172 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const {gzipSync,gunzipSync} = require('node:zlib');
+const {runNode} = require('./transport');
+const {alias, check, slug, validate, revision, digest, ancestor} = require('./store');
+
+// Keep each Windows OpenSSH reply below a single 32 KiB output block.
+const PAGE = 24 * 1024, MAX_BYTES = 16 * 1024 * 1024;
+
+function compact(snap) {
+  const versions = Object.create(null);
+  for(const item of Object.values(snap.entries)) versions[item.id]={version:revision(item).version,hash:digest(item)};
+  return {device:snap.device, computer:snap.computer, at:snap.at, versions, blocked:snap.blocked, external:snap.external};
+}
+function verifySnap(snap, device) {
+  check(snap.device===device,'Другое имя узла. Проверьте конфигурацию ' + device);
+  alias(device);
+  for(const [id,item] of Object.entries(snap.entries)) check(validate(item).id===slug(id),'Не совпадает идентификатор');
+  snap.external.forEach(slug);
+  Object.keys(snap.blocked).forEach(slug);
+  return snap;
+}
+// Resolve by ancestry, not by revision number, timestamp or last writer.
+function plan(snapshots) {
+  const updates = new Map(), conflicts = [], rows=[];
+  const ids = new Set();
+  for(const snap of snapshots) {
+    verifySnap(snap,snap.device);
+    check(!updates.has(snap.device),'Повтор имени '+snap.device);
+    updates.set(snap.device,[]);
+    for (const id of [...Object.keys(snap.entries), ...Object.keys(snap.blocked)]) ids.add(id);
+  }
+  for(const id of ids) {
+    const held = snapshots.filter(s=>Object.hasOwn(s.blocked,id) || s.external.includes(id));
+    const candidates = new Map();
+    for(const s of snapshots) if(Object.hasOwn(s.entries,id)) {
+      const item=s.entries[id]; candidates.set(digest(item),item);
+    }
+    const heads=[...candidates].filter(([,item])=>[...candidates.keys()].every(h=>digest(item)===h || ancestor(item,h)));
+    if (held.length || heads.length!==1) {
+      conflicts.push({id,reason:held.length ? held.map(s=>s.device+' · '+(s.blocked[id]||'external')).join(', ') : 'fork'});
+      continue;
+    }
+    const [hash,item] = heads[0];
+    for(const s of snapshots) {
+      const old = Object.hasOwn(s.entries,id) ? s.entries[id] : null;
+      const expected=old ? digest(old) : null;
+      if(expected===hash) continue;
+      updates.get(s.device).push({item,expected});
+      rows.push({device:s.device,id,from:old ? revision(old).version:null,to:revision(item).version});
+    }
+  }
+  return {updates,conflicts,rows};
+}
+
+// Only this bundled, fixed program is sent. Incoming data is JSON, never executable code.
+function workerSource(packet) {
+  const lib=fs.readFileSync(path.join(__dirname,'store.js'),'utf8');
+  const data=gzipSync(JSON.stringify(packet)).toString('base64');
+  return lib+'\nconst PAGE='+PAGE+', MAX_BYTES='+MAX_BYTES+';\n'+
+    'const request=JSON.parse(require("node:zlib").gunzipSync(Buffer.from("'+data+'","base64"),{maxOutputLength:MAX_BYTES}).toString("utf8"));\n'+
+    String.raw`
+const store=createStore();
+try {
+  const conf=store.config();
+  const method=request.method;
+  const peer=request.peer;
+  alias(peer);
+  check(conf.device===peer || (!fs.existsSync(store.configFile) && conf.peers.length===0), 'Имя компьютера отличается от псевдонима SSH');
+  const snapshotForPeer=()=>({...store.snapshot(),device:peer});
+  let value;
+  if (method==='read') value=snapshotForPeer();
+  else if (method==='apply') {
+    // Bootstrap a new peer only on the explicit apply action.
+    if (!fs.existsSync(store.configFile)) store.configure(peer,request.group||[]);
+    value=store.apply(request.changes);
+  } else if (method==='remember') {
+    store.remember(request.items);
+    value=true;
+  } else throw Error('Unknown action');
+  const raw=JSON.stringify({value});
+  if(Buffer.byteLength(raw)<=PAGE) process.stdout.write(raw);
+  else {
+    // Only the timestamp varies between reads of an unchanged snapshot.
+    const {at,...snap}=method==='apply' ? value.snap : value;
+    const json=JSON.stringify(snap);
+    check(Buffer.byteLength(json)<=MAX_BYTES,'Библиотека превышает лимит обмена');
+    const packed=require('node:zlib').gzipSync(json).toString('base64');
+    const offset=request.offset||0;
+    const reply=JSON.stringify({at,errors:value.errors,hash:digest(packed),length:packed.length,part:packed.slice(offset,offset+PAGE)});
+    check(Buffer.byteLength(reply)<32*1024,'Слишком много ошибок записи. Проверьте состояние устройств');
+    process.stdout.write(reply);
+  }
+} catch (e) {process.stdout.write(JSON.stringify({error:e.message}));}
+`;
+}
+async function ssh(peer, request, send=runNode) {
+  const source=workerSource({...request,peer});
+  // Split large batches before sending. Each record retains its expected hash.
+  if(request.method==='apply' && request.changes.length>1 && Buffer.byteLength(source)>72*1024) {
+    const mid=Math.ceil(request.changes.length/2);
+    const a=await ssh(peer,{...request,changes:request.changes.slice(0,mid)},send);
+    const b=await ssh(peer,{...request,changes:request.changes.slice(mid)},send);
+    return {snap:b.snap,errors:[...a.errors,...b.errors]};
+  }
+  async function receive(program) {
+    const output=await send(peer,program);
+    let reply;
+    try {reply=JSON.parse(output);}
+    catch{throw Error('Неожиданный ответ SSH от '+peer);}
+    if(reply.error)throw Error(reply.error);
+    return reply;
+  }
+  const first=await receive(source);
+  if(Object.hasOwn(first,'value'))return first.value;
+  const {length,hash,at}=first;
+  check(Number.isSafeInteger(length) && length>0 && length<=2*MAX_BYTES,'Неверный размер ответа SSH');
+  const parts=[];
+  for(let offset=0;offset<length;offset+=PAGE) {
+    // Follow-up requests only read. Never replay a mutation to fetch another page.
+    const page=offset===0 ? first : await receive(workerSource({method:'read',peer,offset}));
+    check(page.hash===hash && page.length===length && typeof page.part==='string' &&
+      page.part.length===Math.min(PAGE,length-offset),'Библиотека изменилась во время передачи. Обновите список');
+    parts.push(page.part);
+  }
+  const packed=parts.join('');
+  check(digest(packed)===hash,'Неполный ответ SSH от '+peer);
+  const snap=JSON.parse(gunzipSync(Buffer.from(packed,'base64'),{maxOutputLength:MAX_BYTES}).toString('utf8'));
+  snap.at=at;
+  return request.method==='apply' ? {snap,errors:first.errors} : snap;
+}
+async function inspect(store, transport=ssh) {
+  const config=store.config();
+  const here=store.snapshot();
+  const failures=[];
+  const peers=await Promise.all(config.peers.map(async peer=>{
+    try {return verifySnap(await transport(peer,{method:'read'}),peer);}
+    catch(e){failures.push({peer,error:e.message});return null;}
+  }));
+  const snapshots=[here,...peers.filter(Boolean)];
+  store.remember(snapshots.slice(1).map(compact));
+  return {config, snapshots,failures,...plan(snapshots)};
+}
+async function commit(store, preview, transport=ssh) {
+  check(JSON.stringify(preview.config)===JSON.stringify(store.config()),'Настройки изменились. Обновите список');
+  const {snapshots,updates,conflicts,config}=preview;
+  const failures=preview.failures.slice(), applied=[];
+  const localDevice=config.device;
+  const result=await Promise.all(snapshots.map(async before=>{
+    const peer=before.device;
+    const changes=updates.get(peer);
+    if (!changes.length) return before;
+    try {
+      const group=[localDevice,...config.peers].filter(name=>name!==peer);
+      const answer=peer===localDevice ? store.apply(changes) : await transport(peer,{method:'apply',changes,group});
+      verifySnap(answer.snap,peer);
+      for(const err of answer.errors) failures.push({peer,error:err.id+' · '+err.message});
+      for (const c of changes) if (answer.snap.entries[c.item.id] && digest(answer.snap.entries[c.item.id])===digest(c.item) && !answer.snap.blocked[c.item.id]) applied.push(peer+'/'+c.item.id);
+      else if (!answer.errors.some(e=>e.id===c.item.id)) failures.push({peer,error:'Нет подтверждения записи '+c.item.id});
+      return answer.snap;
+    } catch (e){failures.push({peer,error:e.message}); return null;}
+  }));
+  const online=result.filter(Boolean);
+  await Promise.all(online.map(async snap=>{
+    const items=online.filter(x=>x.device!==snap.device).map(compact);
+    if (snap.device===localDevice) store.remember(items);
+    else try{await transport(snap.device,{method:'remember',items});}catch(e){failures.push({peer:snap.device,error:e.message});}
+  }));
+  return {applied, failures,conflicts,snapshots:online};
+}
+module.exports={compact,plan,ssh,inspect,commit,workerSource};

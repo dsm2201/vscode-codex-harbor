@@ -1,0 +1,111 @@
+// WindowDock peer mode runs only inside the matching interactive RDP session.
+using System;
+using System.IO;
+using System.Linq;
+using System.Drawing;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+partial class Dock {
+ [DllImport("wtsapi32.dll",CharSet=CharSet.Unicode)] static extern bool WTSQuerySessionInformation(IntPtr server,int session,int key,out IntPtr data,out int bytes);
+ [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr data);
+ static bool Client(string expected){
+  if(!SystemInformation.TerminalServerSession||String.IsNullOrEmpty(expected))return false;
+  IntPtr data;int bytes;
+  if(!WTSQuerySessionInformation(IntPtr.Zero,-1,10,out data,out bytes))return false;
+  try{return String.Equals(expected,Marshal.PtrToStringUni(data),StringComparison.OrdinalIgnoreCase);}
+  finally{WTSFreeMemory(data);}
+ }
+ static IntPtr Editor(){
+  var id=Process.GetCurrentProcess().SessionId;
+  foreach(var p in Process.GetProcessesByName("Code"))using(p){
+   try{if(p.SessionId==id){var h=Find(p.Id,true);if(h!=IntPtr.Zero)return h;}}catch(InvalidOperationException){}
+  }
+  return IntPtr.Zero;
+ }
+ static int Guest(string[] a){
+  if(a.Length!=6||!Client(a[1]))return 21;
+  int[] n=new int[4];
+  for(int j=0;j<4;j++)if(!int.TryParse(a[j+2],out n[j])||n[j]<0||n[j]>32768)return 22;
+  var target=Rectangle.Intersect(new Rectangle(n[0],n[1],n[2],n[3]),Screen.PrimaryScreen.WorkingArea);
+  if(target.Width<380||target.Height<250)return 23;
+  var h=Editor();
+  if(h==IntPtr.Zero){
+   string workspace=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),@"Code\User\globalStorage\dsm2201.codex-handoff\Handoff Desk.code-workspace");
+   var exe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Programs\Microsoft VS Code\Code.exe");
+   if(!File.Exists(exe))exe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"Microsoft VS Code\Code.exe");
+   if(!File.Exists(workspace)||!File.Exists(exe))return 24;
+   if(!Client(a[1]))return 21;
+   Process.Start(new ProcessStartInfo(exe,"--new-window \""+workspace+"\""){UseShellExecute=false});
+   for(int j=0;j<100&&h==IntPtr.Zero;j++){Thread.Sleep(250);h=Editor();}
+   if(h==IntPtr.Zero)return 25;
+  }
+  int pid=PID(h);
+  if(IsZoomed(h)||IsIconic(h)){ShowWindowAsync(h,9);Thread.Sleep(350);}
+  for(int j=0;j<5;j++){
+   if(!Client(a[1])||PID(h)!=pid||!Title(h).Contains("Handoff Desk"))return 26;
+   var r=Box(h);var raw=Box(h,false);
+   if(j>0&&Near(r,target)){Log("guest "+r);return 0;}
+   SetWindowPos(h,IntPtr.Zero,target.X+raw.X-r.X,target.Y+raw.Y-r.Y,target.Width+raw.Width-r.Width,target.Height+raw.Height-r.Height,0x4000);
+   Thread.Sleep(260);
+  }
+  Log("guest actual "+Box(h)+" expected "+target);return 27;
+ }
+ static bool ValidPeer(string s){return !String.IsNullOrEmpty(s)&&!s.Equals("localhost",StringComparison.OrdinalIgnoreCase)&&System.Text.RegularExpressions.Regex.IsMatch(s,@"^[A-Za-z0-9][A-Za-z0-9_-]{0,23}\z");}
+ static int Request(string peer,Rectangle r){
+  if(!ValidPeer(peer)||SystemInformation.TerminalServerSession)return 30;
+  string alias;
+  try{alias=File.ReadAllText(Path.Combine(dir,"ssh-"+peer+".txt")).Trim();}catch{return 30;}
+  if(!System.Text.RegularExpressions.Regex.IsMatch(alias,@"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}\z"))return 30;
+  string host=Environment.MachineName;
+  if(!System.Text.RegularExpressions.Regex.IsMatch(host,@"^[a-zA-Z0-9._-]{1,63}$"))return 31;
+  string cmd=@"& (Join-Path $env:LOCALAPPDATA 'CodexHandoff\WindowDock\Fit-Desk.ps1') "+host+" "+r.X+" "+r.Y+" "+r.Width+" "+r.Height;
+  var ssh=Path.Combine(Environment.SystemDirectory,@"OpenSSH\ssh.exe");
+  var opts=new ProcessStartInfo(ssh,"-T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 "+alias+" powershell.exe -NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(Encoding.Unicode.GetBytes(cmd))){
+    UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true,RedirectStandardOutput=true
+  };
+  using(var p=Process.Start(opts)){
+   p.StandardInput.Close();p.BeginErrorReadLine();p.BeginOutputReadLine();
+   if(!p.WaitForExit(48000)){p.Kill();return 32;}
+   return p.ExitCode;
+  }
+ }
+ readonly Rectangle[] applied=new Rectangle[3],pendingSize=new Rectangle[3];
+ readonly DateTime[] fitAt=new DateTime[3];
+ readonly bool[] busyFit=new bool[3];
+ readonly int[] attempts=new int[3];
+ readonly System.Collections.Concurrent.ConcurrentQueue<Tuple<int,Rectangle,int>> fitted=new System.Collections.Concurrent.ConcurrentQueue<Tuple<int,Rectangle,int>>();
+ void ResetFit(){for(int i=1;i<=2;i++){applied[i]=pendingSize[i]=Rectangle.Empty;attempts[i]=0;}}
+ void FitTick(){
+  Tuple<int,Rectangle,int> result;
+  while(fitted.TryDequeue(out result)){
+   int j=result.Item1;busyFit[j]=false;
+   Log("fit "+labels[j]+" "+result.Item2+" code "+result.Item3);
+   if(result.Item3==0){applied[j]=result.Item2;attempts[j]=0;}
+   else if(++attempts[j]>=3){
+    tray.ShowBalloonTip(5000,"Handoff · "+labels[j],"Не удалось открыть Desk. Проверь вход в RDP и SSH. Повтори через меню в трее.",ToolTipIcon.Warning);
+   }else fitAt[j]=DateTime.UtcNow.AddSeconds(4);
+  }
+  if(dragging>=0)return;
+  for(int j=1;j<=2;j++){
+   int i=j;
+   if(free[i]||busyFit[i]||settle[i]>0||scrollWait[i]>0||attempts[i]>=3)continue;
+   var child=Surface(win[i]);if(child==IntPtr.Zero)continue;
+   var x=Scroll(child,0);var y=Scroll(child,1);
+   if(x.page<380||y.page<250||x.max<500||y.max<300)continue;
+   var r=new Rectangle(x.pos,y.pos,Math.Min(x.page,x.max+1),Math.Min(y.page,y.max+1));
+   // Ignore scrolling and pure moves. Resize after the shared border settles.
+   if(r.Size==applied[i].Size){pendingSize[i]=Rectangle.Empty;continue;}
+   if(pendingSize[i]!=r){pendingSize[i]=r;fitAt[i]=DateTime.UtcNow.AddMilliseconds(800);continue;}
+   if(DateTime.UtcNow<fitAt[i])continue;
+   busyFit[i]=true;
+   ThreadPool.QueueUserWorkItem(delegate{
+    int code=33;
+    try{code=Request(labels[i],r);}catch(Exception e){Log("request "+e.GetType().Name);}
+    fitted.Enqueue(Tuple.Create(i,r,code));
+   });
+  }
+ }
+}

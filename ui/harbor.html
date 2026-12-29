@@ -1,0 +1,55 @@
+<section id="home" hidden>
+    <div class="eyebrow">Рабочее пространство <span class="version"></span></div>
+    <h1>Codex Harbor</h1>
+    <p>Откройте чат, выберите профиль или подключите другой компьютер.</p>
+    <div class="grid">
+        <button data-action="chats"><b>Чаты <span>↗</span></b><small>История и рабочий стол</small></button>
+        <button data-action="projects"><b>Проекты <span>↗</span></b><small>Привязки и резервные копии</small></button>
+        <button data-tab="profiles"><b>Аккаунты <span>→</span></b><small id="profiles-status"></small></button>
+        <button data-tab="skills"><b>Навыки <span>→</span></b><small id="skills-status"></small></button>
+        <button data-tab="devices"><b>Компьютеры <span>→</span></b><small>Диагностика, вход и доступ</small></button>
+        <button data-tab="updates"><b>Обновления <span>→</span></b><small id="update-status"></small></button>
+    </div>
+    <h2>Продолжение чатов</h2>
+    <div class="rule">
+        <label for="transfer">Переносить контекст после ответа<small>Новый порог действует со следующего запуска окна.</small></label>
+        <select id="transfer" aria-label="Порог переноса контекста"></select>
+    </div>
+    <div class="rule">
+        <label for="archive">Архивировать исходный чат и закрывать его вкладку<small>Только после успешного переноса в Desk. Закреплённые и изменённые вкладки остаются открытыми.</small></label>
+        <input type="checkbox" id="archive">
+    </div>
+    <div class="buttons"><button data-tab="setup">Настроить подключение</button><button class="minor" data-action="settings">Все настройки VS Code</button></div>
+</section>
+<section id="updates" hidden>
+    <div class="eyebrow">Codex Harbor <span class="version"></span></div>
+    <h1>Обновления</h1>
+    <div class="release">
+        <strong role="status" id="status"></strong>
+        <small id="checked"></small>
+        <div class="buttons">
+            <button data-action="installRelease" id="install" hidden>Обновить плагин</button>
+            <button data-action="checkRelease" id="check">Проверить обновления</button>
+        </div>
+    </div>
+    <h2 id="changes">Что изменилось</h2>
+    <div id="notes"></div>
+    <div class="rule">
+        <label for="auto">Устанавливать обновления автоматически<small>Проверка каждые 12 часов. При включении сразу установится доступная версия.</small></label>
+        <input type="checkbox" id="auto">
+    </div>
+    <p>Все модули обновляются вместе. Harbor проверит подпись пакета с GitHub. После установки перезагрузите окно, когда задачи завершатся.</p>
+    <div class="buttons"><button class="minor" data-action="repo">GitHub · dsm2201</button><button class="minor" data-action="releases">Все версии ↗</button></div>
+</section>
+<section id="compatibility" hidden>
+    <div class="eyebrow">Codex Harbor <span class="version"></span></div>
+    <h1 id="legacy-title"></h1>
+    <p role="status" id="legacy-info"></p>
+    <div id="legacy-buttons" hidden>
+        <div class="buttons" id="legacy-profiles"><button data-action="switchAccount">Выбрать аккаунт</button><button data-action="showLimits" class="minor">Лимиты</button></div>
+        <div class="buttons" id="legacy-skills"><button data-action="library">Открыть библиотеку</button></div>
+        <h2>Как перейти на встроенный модуль</h2>
+        <p>После завершения работы отключите отдельное расширение во всех окнах этого профиля VS Code и перезагрузите окна. Сохраните локальные данные расширения.</p>
+        <button data-action="legacy" class="minor">Открыть карточку расширения</button>
+    </div>
+</section>

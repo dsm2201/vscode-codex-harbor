@@ -1,0 +1,21 @@
+{
+  "sessions":"Desktop session status",
+  "screen":"View this computer's screen",
+  "rdp":"Open Windows Remote Desktop",
+  "mobile":"Connect or disconnect a phone",
+  "activity":"Current chat status and controls",
+  "draft":"Saved draft for this chat",
+  "rules":"Project command approval rules",
+  "attention":"Go to a chat waiting for input",
+  "chatAccount":"Chat account, model and limits",
+  "desktop": "Open Handoff Desk",
+  "pick": "Choose a chat for this column",
+  "columns": "Columns",
+  "panels": "Panels",
+  "maximize": "Toggle focus",
+  "resetDesk": "Reset panel sizes",
+  "about": "About and updates",
+  "status": "Account and connection diagnostics",
+  "setup": "Set up computers (Russian)",
+  "legacy": "Open laptop chats (legacy window)"
+}

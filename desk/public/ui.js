@@ -1,0 +1,727 @@
+'use strict'
+;(()=>{
+const $=s=>document.querySelector(s)
+const {cards,chats,update,icon,visit,focus}=window.handoff
+const dialog=$('#dialog'),body=$('#body')
+const nonce=()=>crypto.randomUUID()
+const el=(tag,cls='',text='')=>{
+  const node=document.createElement(tag)
+  if(cls)node.className=cls
+  if(text)node.textContent=text
+  return node
+}
+const btn=(text,handler,cls='')=>{
+  const b=el('button',cls,text)
+  b.type='button'
+  b.onclick=handler
+  return b
+}
+const row=(...children)=>{const r=el('div','row');r.append(...children);return r}
+const save=(k,v)=>{try{localStorage.setItem('hd.'+k,JSON.stringify(v))}catch{}}
+const get=(k,fallback)=>{try{return JSON.parse(localStorage.getItem('hd.'+k))??fallback}catch{return fallback}}
+const basename=s=>String(s||'').split(/[\\/]/).filter(Boolean).pop()||'Проект'
+const stateKey=(host,id)=>host+'@'+id
+const remaining=ms=>new Promise(r=>setTimeout(r,ms))
+let session=sessionStorage.getItem('desk.session')||''
+let stopped=false,hosts=[],toastTimer,modalId=0,mobile=false
+let notifyOn=get('notifications',false)
+const drafts=new Map()
+const showDevice=host=>hosts.find(h=>h.id===host)
+const slots=cards.map((c,i)=>{
+  const query=s=>c.node.querySelector('.'+s)
+  return {i,c,query,epoch:0,version:null,busy:false,older:[],nodes:new Map(),connected:false}
+})
+function toast(s){
+  const n=$('#toast')
+  n.hidden=false
+  n.textContent=s
+  clearTimeout(toastTimer)
+  toastTimer=setTimeout(()=>n.hidden=true,4500)
+}
+function gate(message){
+  stopped=true
+  $('#handoff-desk').hidden=true
+  $('#gate').hidden=false
+  $('#gate p').textContent=message
+  if(dialog.open)dialog.close()
+  for(const s of slots)s.abort?.abort()
+}
+async function call(action,args={},signal){
+  let r,v
+  const controller=new AbortController()
+  const cancel=()=>controller.abort()
+  const timer=setTimeout(cancel,action==='watch'&&args.rev?40000:action==='screen'?22000:action==='logout'?5000:85000)
+  if(signal?.aborted)cancel()
+  else signal?.addEventListener('abort',cancel,{once:true})
+  try{
+    r=await fetch('/api',{method:'POST',cache:'no-store',redirect:'error',signal:controller.signal,
+      headers:{'Content-Type':'application/json','X-Handoff-Desk':'1','X-Desk-Session':session},
+      body:JSON.stringify({...args,action})})
+    if(r.status!==403)v=await r.json()
+  }catch(error){
+    if(signal?.aborted)throw error
+    if(action==='watch')throw Error('Нет связи с Desk. Пробую подключиться заново.')
+    throw Error('Нет подтверждения от Desk. Проверьте подключение и историю, прежде чем отправить снова.')
+  }finally{
+    clearTimeout(timer)
+    signal?.removeEventListener('abort',cancel)
+  }
+  if(r.status===403){
+    sessionStorage.removeItem('desk.session')
+    gate(location.protocol==='https:'?'Открой новый QR-код в Handoff Desk на компьютере.':'Для входа откройте ярлык Handoff Desk на рабочем столе этого ПК.')
+    throw Error('Сеанс закрыт.')
+  }
+  if(!r.ok)throw Error(v.error||'Ошибка запроса.')
+  return v
+}
+function modal(title){
+  const token=++modalId
+  $('#modal-heading').textContent=title
+  body.replaceChildren()
+  if(!dialog.open)dialog.showModal()
+  return ()=>token===modalId&&dialog.open
+}
+$('#dismiss').onclick=()=>dialog.close()
+dialog.addEventListener('close',()=>body.replaceChildren())
+dialog.addEventListener('click',e=>{if(e.target===dialog&&e.clientX<dialog.getBoundingClientRect().left)dialog.close()})
+function externalNotice(s,text){
+  if(notifyOn&&window.Notification?.permission==='granted'&&(!document.hasFocus()||s.c.node.hidden)){
+    try{
+      const n=new Notification(chats[s.i].host+' · Handoff Desk',{body:text,tag:s.host+'-'+s.i,icon:'/icon.svg'})
+      n.onclick=()=>{window.focus();focus(s.i);n.close()}
+    }catch{}
+  }
+}
+function deviceStatus(){
+  const count=hosts.filter(h=>h.online).length
+  const b=$('#devices')
+  b.textContent=count+' / '+hosts.length+' ПК'
+  b.dataset.status=count===hosts.length?'ready':'warn'
+  b.title='Компьютеры и состояние подключения'
+}
+function label(s){
+  const st=s.state,h=showDevice(s.host)
+  const pending=st?.pending?.length
+  const [color,text]=s.error?['wait','Нет связи']:!st?['working','Загрузка']:
+    pending?['wait','Ждёт ответа']:st.turnId?['working','В работе']:st.queued?['working','В очереди']:
+    st.warning?['wait','Проверьте']:st.observed?['working','Просмотр']:
+    ['done',st.activity==='Готово'?'Готово':'На связи']
+  const chat=chats[s.i]
+  const subject=st?.meta.title||s.title||'Выбрать чат'
+  const host=h?.name||'Этот ПК'
+  if(chat.subject!==subject||chat.host!==host||chat.label!==text){
+    update(s.i,{host,subject,state:color,label:text})
+  }
+  const q=s.query
+  s.c.node.dataset.working=!!st?.turnId
+  q('thread-pick').title=subject+' · Выбрать другой чат'
+  q('hd-address b').textContent=host
+  q('hd-address span').textContent=st?basename(st.meta.cwd)+' · '+(st.meta.model||'Codex'):''
+  q('hd-address').title=st?.meta.cwd||''
+  const stop=q('stop')
+  stop.hidden=!st?.turnId||!st.owned
+  stop.disabled=s.busy||!s.connected
+  const field=s.c.field
+  field.disabled=!st
+  field.placeholder=!st?'Ожидаю чат…':st.turnId?'Уточнить · '+host:'Ответить · '+host
+  q('hd-send').title=st?.turnId?'Уточнить текущую задачу':'Отправить в '+host
+  q('hd-send').setAttribute('aria-label',q('hd-send').title)
+  const canSend=s.connected&&st&&!s.busy&&!st.pending.length&&!!field.value.trim()
+  q('hd-send').disabled=!canSend
+  q('enqueue').disabled=!canSend
+  q('new-thread').disabled=s.busy
+  const hint=q('action-hint'),notice=q('notice')
+  // Keep the focused action button alive while the text stream changes.
+  const hintKey=JSON.stringify([s.id,host,pending,st?.pending[0]?.token,st?.queued,st?.turnId,st?.observed,st?.meta.cwd])
+  if(s.hintKey!==hintKey){
+    s.hintKey=hintKey
+    hint.replaceChildren()
+    if(pending){
+      hint.append(btn('Ответить Codex'+(pending>1?' · '+pending:''),()=>review(s)),el('span','',st.pending[0].title))
+    }else if(st?.queued)hint.append(btn('В очереди Codex · '+st.queued,()=>queueView(s)))
+    else if(st?.turnId)hint.append(el('span','','Выполняется на '+host+' · '+basename(st.meta.cwd)))
+    else if(st?.observed){
+      const t=el('span','','Просмотр · история обновляется')
+      t.title='Статус задачи из другого окна может запаздывать. Если чат занят, используйте очередь.'
+      hint.append(t)
+    }
+    hint.hidden=!hint.childNodes.length
+  }
+  notice.replaceChildren()
+  const msg=s.error||s.problem||st?.warning||(!st?.turnId&&st?.activity==='Ошибка'?'Запрос завершился с ошибкой.':'')
+  notice.hidden=!msg
+  if(msg){
+    notice.append(el('span','',msg+' '))
+    if(s.error)notice.append(btn('Обновить',()=>resume(s)))
+    else if(s.problem)notice.append(btn('Понятно',()=>{s.problem='';label(s)}))
+  }
+}
+function formatted(text){
+  const box=el('div','text-part')
+  // Render the small chat Markdown subset using text nodes. No HTML, images,
+  // file links or active output from a repository are executed in the page.
+  const re=/(```[^\n]*\n[\s\S]*?(?:```|$)|`[^`\n]+`|\*\*[^*\n]+\*\*|^#{1,4} [^\n]+|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/gm
+  let at=0
+  for(const match of text.matchAll(re)){
+    const v=match[0]
+    box.append(text.slice(at,match.index))
+    if(v.startsWith('```')){
+      const code=v.slice(v.indexOf('\n')+1).replace(/```$/,'')
+      const pre=el('pre')
+      pre.append(btn('Копировать',async()=>{
+        try{await navigator.clipboard.writeText(code);toast('Скопировано')}catch{toast('Выделите текст для копирования.')}
+      },'copy'),code)
+      box.append(pre)
+    }else if(v.startsWith('**'))box.append(el('strong','',v.slice(2,-2)))
+    else if(v.startsWith('`'))box.append(el('code','',v.slice(1,-1)))
+    else if(v.startsWith('#'))box.append(el('span','subhead',v.replace(/^#+ /,'')))
+    else{
+      const split=v.indexOf('](')
+      const a=el('a','',v.slice(1,split))
+      a.href=v.slice(split+2,-1)
+      a.target='_blank'
+      a.rel='noopener noreferrer'
+      box.append(a)
+    }
+    at=match.index+v.length
+  }
+  box.append(text.slice(at))
+  return box
+}
+function message(m){
+  if(m.role==='user')return el('article','hd-bubble',m.text)
+  if(m.role==='activity')return el('div','hd-note',m.text)
+  const n=el('article')
+  const who=el('div','hd-who')
+  who.innerHTML=icon('mark',16)+'Codex'
+  if(m.phase==='commentary')who.append(el('span','','Ход работы'))
+  n.append(who,formatted(m.text))
+  return n
+}
+const isBottom=log=>log.scrollHeight-log.scrollTop-log.clientHeight<48
+function renderFeed(s,{first=false,prepend=false}={}){
+  const {log}=s.c
+  const follow=first||isBottom(log)
+  const top=log.scrollTop,height=log.scrollHeight
+  const unique=new Map()
+  for(const m of [...s.older,...s.state.messages])if(m.text)unique.set(m.key,m)
+  const keep=new Map(),items=[]
+  if(s.cursor)items.push(s.olderButton??=btn('Загрузить предыдущие',()=>loadMore(s),'older'))
+  else s.olderButton?.remove()
+  for(const [key,m] of unique){
+    let cached=s.nodes.get(key)
+    if(!cached||cached.text!==m.text||cached.phase!==m.phase||cached.role!==m.role){
+      const previous=cached?.node
+      cached={text:m.text,role:m.role,phase:m.phase,node:message(m)}
+      cached.node.dataset.message=key
+      if(previous?.parentNode===log)previous.replaceWith(cached.node)
+    }
+    items.push(cached.node)
+    keep.set(key,cached)
+  }
+  for(const [key,cached] of s.nodes)if(!keep.has(key))cached.node.remove()
+  if(!items.length)items.push(s.placeholder??=el('div','placeholder','Задайте первую задачу для этого проекта.'))
+  else s.placeholder?.remove()
+  // Keep the DOM, text selection and scroll anchor stable as deltas arrive.
+  items.forEach((n,i)=>{if(log.children[i]!==n)log.insertBefore(n,log.children[i]||null)})
+  while(log.children.length>items.length)log.lastChild.remove()
+  s.nodes=keep
+  log.scrollTop=prepend?top+log.scrollHeight-height:follow?log.scrollHeight:top
+  if(s.c.node.hidden){
+    for(const k of Object.keys(s.c.positions)){
+      if(s.c.positions[k]==='end')delete s.c.positions[k]
+    }
+  }else s.c.pin=isBottom(log)
+  s.query('jump').hidden=isBottom(log)
+}
+async function loadMore(s){
+  if(!s.cursor||s.paging)return
+  const epoch=s.epoch
+  s.paging=true
+  try{
+    const r=await call('older',{host:s.host,threadId:s.id,cursor:s.cursor})
+    if(epoch!==s.epoch)return
+    s.cursor=r.older
+    s.older=r.messages.concat(s.older)
+    renderFeed(s,{prepend:true})
+  }catch(e){if(epoch===s.epoch)toast(e.message)}
+  finally{s.paging=false}
+}
+function persistSlots(){
+  save('slots',slots.map(s=>({host:s.host,id:s.id})))
+}
+function draft(s){
+  if(!s.host||!s.id||!s.state)return
+  const key=stateKey(s.host,s.id)
+  if(s.c.field.value)drafts.set(key,s.c.field.value)
+  else drafts.delete(key)
+  try{
+    if(s.c.field.value)sessionStorage.setItem('desk.draft.'+key,s.c.field.value)
+    else sessionStorage.removeItem('desk.draft.'+key)
+  }catch{}
+}
+function select(s,host,id,title){
+  if(s.busy)return
+  if(slots.some(other=>other!==s&&other.host===host&&other.id===id)){
+    const other=slots.find(other=>other.host===host&&other.id===id)
+    visit(other.i)
+    toast('Чат уже открыт. Перешёл к его карточке.')
+    return
+  }
+  draft(s)
+  s.abort?.abort()
+  const c=s.c
+  Object.assign(s,{host,id,title,epoch:s.epoch+1,connected:false,state:null,cursor:null,version:null,
+    error:'',problem:'',older:[],nodes:new Map(),abort:new AbortController()})
+  c.positions={}
+  c.log.replaceChildren(el('div','placeholder','Открываю историю…'))
+  c.field.value=drafts.get(stateKey(host,id))||sessionStorage.getItem('desk.draft.'+stateKey(host,id))||''
+  label(s)
+  persistSlots()
+  watch(s,s.epoch)
+}
+async function watch(s,epoch){
+  let failures=0
+  while(!stopped&&s.epoch===epoch){
+    try{
+      const result=await call('watch',{host:s.host,threadId:s.id,rev:s.version,compact:true},s.abort.signal)
+      if(s.epoch!==epoch||stopped)return
+      const first=!s.state,old=s.state
+      if(!result.same&&result.meta.id!==s.id)throw Error('Получен другой чат.')
+      if(!result.same){
+        if(result.base!==undefined){
+          if(!old||result.base!==s.version||result.base!==old.rev||!Number.isSafeInteger(result.keep)||
+              result.keep<1||result.keep>old.messages.length){
+            s.version=null
+            continue
+          }
+          const prefix=old.messages.slice(0,result.keep)
+          if(result.append){
+            const last=prefix.at(-1)
+            prefix[prefix.length-1]={...last,text:last.text+result.append}
+          }
+          result.messages=prefix.concat(result.messages)
+        }
+        s.state=result
+        if(s.review&&!result.pending.some(p=>p.token===s.review.token)){
+          if(s.review.active())dialog.close()
+          s.review=null
+        }
+        s.version=result.rev
+        if(first||!s.older.length)s.cursor=result.older
+        s.connected=result.online
+        s.error=s.connected?'':'Связь с компьютером прервана.'
+        showDevice(s.host).online=s.connected
+        if(result.pending.length&&!old?.pending.length)externalNotice(s,'Codex ждёт ответа')
+        if(old?.turnId&&result.online&&!result.turnId&&['Готово','Ошибка','Остановлено'].includes(result.activity))
+          externalNotice(s,result.activity)
+        label(s)
+        renderFeed(s,{first})
+      }else if(failures){
+        s.connected=true
+        s.error=''
+        showDevice(s.host).online=true
+        label(s)
+      }
+      failures=0
+      deviceStatus()
+      await remaining(135)
+    }catch(error){
+      if(stopped||s.epoch!==epoch)return
+      s.connected=false
+      s.error=error.message
+      s.version=null
+      showDevice(s.host).online=false
+      if(!s.state)s.c.log.replaceChildren(el('div','placeholder','Выберите чат или проверьте связь с компьютером.'))
+      label(s)
+      deviceStatus()
+      await remaining(Math.min(30000,2000*2**Math.min(4,failures++)))
+    }
+  }
+}
+async function list(host,opts={}){
+  try{
+    const result=await call('list',{host,...opts})
+    showDevice(host).online=true
+    return result
+  }catch(e){showDevice(host).online=false;throw e}
+  finally{deviceStatus()}
+}
+function resume(s){
+  if(s.busy)return
+  if(s.id){
+    s.abort?.abort()
+    s.abort=new AbortController()
+    s.version=null
+    watch(s,++s.epoch)
+  }else connect(s,showDevice(s.host),null)
+}
+async function connect(s,host,pin){
+  if(!host){s.c.log.replaceChildren(btn('Выбрать чат',()=>picker(s)));s.title='Свободная карточка';label(s);return}
+  s.host=host.id
+  if(pin)s.id=pin.id
+  const epoch=++s.epoch
+  label(s)
+  try{
+    const r=await list(host.id,{force:true})
+    if(epoch!==s.epoch)return
+    const chosen=pin||r.data.find(t=>!slots.some(other=>other!==s&&other.host===host.id&&other.id===t.id))
+    if(chosen)select(s,host.id,chosen.id,chosen.title)
+    else{s.title='Выбрать чат';s.c.log.replaceChildren(btn('Открыть список',()=>picker(s)));label(s)}
+  }catch(e){
+    if(epoch!==s.epoch)return
+    s.error=e.message
+    s.c.log.replaceChildren(el('div','placeholder','Компьютер пока недоступен.'))
+    label(s)
+    setTimeout(()=>{if(s.epoch===epoch&&!stopped)connect(s,host,pin)},20000)
+  }
+}
+async function perform(s,action,more={}){
+  if(s.busy||!s.connected||!s.state)return false
+  s.busy=true
+  s.problem=''
+  label(s)
+  try {
+    await call(action,{host:s.host,threadId:s.id,cwd:s.state.meta.cwd,
+      expectedTurnId:s.state.turnId,nonce:nonce(),...more})
+    return true
+  }catch(e){s.problem=e.message;return false}
+  finally{s.busy=false;label(s)}
+}
+async function send(s,queue=false){
+  const text=s.c.field.value
+  if(!text.trim()||!s.connected||s.busy||!s.state||s.state.pending.length)return
+  const type=queue?'queue':s.state.turnId?'steer':'send'
+  if(queue&&!confirm('Добавить сообщение в очередь Codex на '+chats[s.i].host+'? Оно будет ждать обработки этим чатом.'))return
+  const ok=await perform(s,type,{text})
+  if(ok){
+    if(s.c.field.value===text)s.c.field.value=''
+    draft(s)
+    label(s)
+    s.c.log.scrollTop=s.c.log.scrollHeight
+    if(queue)toast('Добавлено в очередь Codex. Запуск зависит от активного клиента.')
+    else toast(type==='steer'?'Уточнение принято':'Принято · '+chats[s.i].host)
+  }
+  s.c.field.focus({preventScroll:true})
+}
+async function queueView(s){
+  const active=modal(chats[s.i].host+' · Очередь Codex')
+  body.append(el('p','muted','Сообщения ждут обработки активным клиентом. Если чат уже закрыт, откройте его на исходном компьютере.'))
+  const error=el('p','error')
+  body.append(error)
+  try{
+    const {items}=await call('queueItems',{host:s.host,threadId:s.id})
+    if(!active())return
+    if(!items.length)body.append(el('p','','Очередь пуста.'))
+    for(const job of items){
+      body.append(el('pre','',job.text),btn('Убрать из очереди',async e=>{
+        if(!confirm('Убрать это сообщение из очереди Codex на '+chats[s.i].host+'?'))return
+        e.currentTarget.disabled=true
+        const ok=await perform(s,'cancelQueued',{jobId:job.id})
+        if(!active())return
+        if(ok)queueView(s)
+        else error.textContent=s.problem||'Проверьте очередь.'
+      }))
+    }
+  }catch(e){if(active())error.textContent=e.message}
+}
+function review(s){
+  const q=s.state?.pending[0]
+  if(!q)return
+  const active=modal(chats[s.i].host+' · '+q.title)
+  s.review={token:q.token,active}
+  body.append(el('strong','',s.state.meta.title),el('div','path',s.state.meta.cwd))
+  const error=el('div','error')
+  const controls=row()
+  const answers=Object.create(null)
+  const reply=async yes=>{
+    if(!active()||!s.state?.pending.some(p=>p.token===q.token)){dialog.close();return}
+    const data=Object.fromEntries(Object.entries(answers).map(([k,node])=>[k,node.value]))
+    if(Object.values(data).some(x=>!x.trim())){error.textContent='Ответьте на все вопросы.';return}
+    const ok=await perform(s,'reply',{token:q.token,accept:yes,answers:data})
+    if(!active())return
+    if(ok)dialog.close()
+    else error.textContent=s.problem||'Запрос уже закрыт.'
+  }
+  if(q.kind==='questions'){
+    for(const f of q.questions){
+      const input=el('input')
+      input.type=f.secret?'password':'text'
+      input.autocomplete='off'
+      input.placeholder='Свой ответ'
+      input.maxLength=6000
+      answers[f.id]=input
+      body.append(el('p','',f.label))
+      for(const opt of f.options){
+        const b=btn(opt.label,()=>{input.value=opt.label;input.focus()},'option')
+        if(opt.description)b.append(el('small','',opt.description))
+        body.append(b)
+      }
+      body.append(input)
+    }
+    controls.append(btn('Отправить ответы',()=>reply(true),'primary'))
+  }else{
+    body.append(el('pre','',q.details||'Недостаточно данных для безопасного подтверждения.'))
+    controls.append(btn('Отклонить',()=>reply(false)))
+    if(q.allow)controls.append(btn(q.title.includes('разрешений')?'Разрешить на этот ход':'Разрешить один раз',()=>reply(true),'primary'))
+  }
+  body.append(error,controls)
+}
+function picker(s,create=false,initialHost){
+  if(s.busy)return
+  const active=modal(create?'Новый чат в проекте':'Открыть чат в карточке')
+  let selected=initialHost||s.host||hosts[0].id
+  let seq=0,timer
+  const tabs=el('div','tabs'),search=el('input'),results=el('div','threads')
+  search.type='search'
+  search.placeholder='Поиск по названию чата'
+  const note=el('p','muted',create?'Проект и папка берутся с выбранного компьютера. Режим записи в рабочую папку с запросом разрешений.':'Выберите компьютер и диалог. При открытии задачи не запускаются.')
+  const controls=row(btn(create?'К чатам':'Новый чат',()=>picker(s,!create,selected)),btn('Обновить',()=>load(false,true)))
+  body.append(tabs,search,note,results,controls)
+  const seen=new Set()
+  let cursor
+  async function load(more=false,force=false){
+    clearTimeout(timer)
+    const n=++seq,host=selected
+    for(const tab of tabs.children)tab.classList.toggle('picked',tab.dataset.id===host)
+    if(!more){results.replaceChildren();seen.clear();cursor=null}
+    const wait=el('p','muted','Загружаю…')
+    results.append(wait)
+    try{
+      const data=await list(host,{cursor:more?cursor:null,search:search.value.trim()||null,force})
+      if(!active()||n!==seq)return
+      wait.remove()
+      for(const item of data.data){
+        const key=create?item.cwd:item.id
+        if(!key||seen.has(key))continue
+        seen.add(key)
+        const b=btn('',async()=>{
+          if(s.busy)return
+          if(!create){
+            dialog.close()
+            select(s,host,item.id,item.title)
+            return
+          }
+          b.disabled=true
+          try{
+            const next=await call('create',{host,base:item.id,cwd:item.cwd,nonce:nonce()})
+            if(active()){
+              dialog.close()
+              select(s,host,next.id,next.title)
+            }
+          }catch(e){note.textContent=e.message;note.className='error'}
+          finally{b.disabled=false}
+        },'thread')
+        if(!create&&host===s.host&&item.id===s.id)b.classList.add('picked')
+        b.append(el('strong','',create?basename(item.cwd):item.title))
+        const date=item.updatedAt?new Date(item.updatedAt*1000).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):''
+        b.append(el('small','',create?item.cwd:[date,basename(item.cwd),item.model].filter(Boolean).join(' · ')))
+        b.title=item.cwd
+        results.append(b)
+      }
+      cursor=data.next
+      if(cursor){
+        const next=btn('Ещё чаты',()=>{next.remove();load(true)})
+        results.append(next)
+      }else if(!seen.size)results.append(el('p','muted','Ничего не найдено. Проверьте проект и профиль Codex.'))
+    }catch(error){if(active()&&n===seq)wait.replaceWith(el('p','error',error.message))}
+  }
+  for(const h of hosts){
+    const t=btn(h.name,()=>{selected=h.id;search.value='';load()})
+    t.dataset.id=h.id
+    tabs.append(t)
+  }
+  search.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>load(),300)}
+  load()
+  search.focus()
+}
+async function activity(){
+  const open=$('#running')
+  let pending=new Set()
+  while(!stopped){
+    try{
+      const {tasks}=await call('activity')
+      if(stopped)return
+      const background=tasks.filter(t=>!slots.some(s=>s.id===t.id&&s.host===t.host))
+      const waiting=background.filter(t=>t.pending)
+      const next=new Set(waiting.map(t=>stateKey(t.host,t.id)))
+      for(const t of waiting){
+        if(pending.has(stateKey(t.host,t.id)))continue
+        toast(showDevice(t.host).name+' · Codex ждёт ответа в другом чате')
+      }
+      pending=next
+      open.hidden=!background.length
+      open.textContent=waiting.length?'Ждут ответа · '+waiting.length:'В фоне · '+background.length
+      open.onclick=()=>{
+        modal('Задачи в других чатах')
+        body.append(el('p','muted','Выберите задачу, чтобы открыть её в свободной карточке. Черновики сохранятся в этом окне.'))
+        for(const t of background){
+          const b=btn('',()=>{
+            const free=slots.filter(s=>!s.busy&&!s.state?.pending.length&&!s.state?.turnId)
+            const card=free.find(s=>s.host===t.host)||free[0]||slots.find(s=>!s.busy)
+            if(!card)return
+            dialog.close()
+            select(card,t.host,t.id,t.title)
+            visit(card.i)
+          },'thread')
+          b.append(el('strong','',showDevice(t.host).name+' · '+(t.pending?'Нужен ответ':'В работе')),el('small','',t.title))
+          body.append(b)
+        }
+      }
+    }catch{}
+    await remaining(4500)
+  }
+}
+async function screenView(h){
+  const active=modal('Экран · '+h.name)
+  const img=el('img'),status=el('p','muted','Запрашиваю разрешение на ПК…')
+  const quality=el('select')
+  for(const [key,name] of [['preview','Обзор · раз в 3 с'],['live','Эфир'],['large','Детали']])quality.add(new Option(name,key))
+  const id=nonce()
+  let closed=false
+  function stop(){
+    if(closed)return
+    closed=true;img.removeAttribute('src')
+    call('screen',{host:h.id,mode:'stop',id}).catch(()=>{})
+    document.removeEventListener('visibilitychange',hide)
+    dialog.removeEventListener('close',stop)
+  }
+  function hide(){if(document.hidden){stop();if(active())dialog.close()}}
+  dialog.addEventListener('close',stop)
+  document.addEventListener('visibilitychange',hide)
+  img.style.width='100%'
+  img.alt='Рабочий стол';img.hidden=true
+  body.append(row(quality,btn('Стоп',()=>{stop();dialog.close()})),status,img)
+  while(!closed&&active()&&!document.hidden){
+    try{
+      const m=await call('screen',{host:h.id,mode:quality.value,id})
+      if(closed||!active())break
+      if(m.waiting)status.textContent='Подтверди показ на ПК. Сеанс до 15 минут.'
+      else{img.src=m.image;img.hidden=false;status.textContent='Кадр в '+new Date().toLocaleTimeString('ru-RU')}
+      await remaining(m.waiting?750:quality.value==='preview'?3000:160)
+    }catch(e){status.textContent=e.message;break}
+  }
+  stop()
+}
+function preferences(){
+  const active=modal('Компьютеры и настройки')
+  const details=new Map()
+  for(const h of hosts){
+    const line=el('div','row spread')
+    const name=el('strong','indicator',h.name)
+    name.dataset.status=h.online?'ready':'warn'
+    const detail=el('small','',h.local?'Этот компьютер':'Handoff · SSH')
+    const check=btn('Проверить',async()=>{
+      check.disabled=true
+      try{
+        const r=await list(h.id,{force:true})
+        name.dataset.status='ready'
+        detail.textContent='Доступно чатов · '+r.data.length+(r.next?'+':'')
+        slots.filter(s=>s.host===h.id&&!s.connected).forEach(resume)
+      }catch(e){detail.textContent=e.message;name.dataset.status='warn'}
+      check.disabled=false
+    })
+    line.append(name,detail,check)
+      if(mobile){line.append(btn('Экран',()=>screenView(h)));details.set(h.id,detail)}
+    body.append(line)
+  }
+  const theme=el('select')
+  for(const [key,name] of [['system','Как в Windows'],['light','Светлая'],['dark','Тёмная']])theme.add(new Option(name,key))
+  theme.value=get('theme','system')
+  theme.onchange=()=>{save('theme',theme.value);document.documentElement.dataset.theme=theme.value}
+  const notices=el('input')
+  notices.type='checkbox'
+  notices.checked=notifyOn
+  notices.onchange=async()=>{
+    notifyOn=!!(notices.checked&&window.Notification&&await Notification.requestPermission()==='granted')
+    notices.checked=notifyOn
+    save('notifications',notifyOn)
+  }
+  body.append(el('h3','','Оформление'),theme,row(notices,'Уведомления о готовности и запросах Codex'))
+  body.append(el('p','muted','Двойной щелчок по заголовку включает фокус. Esc возвращает раскладку. Alt + 1, 2, 3 выбирает карточку. Enter отправляет сообщение, Shift + Enter добавляет строку.'))
+  if(mobile){
+    body.append(el('p','muted','Сообщения выполняются на выбранном ПК с настройками доступа Codex. Связь с телефоном действует, пока открыто окно Desk на компьютере, где ты получил QR-код.'))
+    body.append(btn('Выйти на телефоне',async()=>{
+      gate('Закрываю сеанс…')
+      await call('logout').catch(()=>{})
+      sessionStorage.removeItem('desk.session')
+      for(const k of Object.keys(sessionStorage))if(k.startsWith('desk.draft.'))sessionStorage.removeItem(k)
+      location.replace('/')
+    }))
+    const poll=async()=>{
+      if(!active()||document.hidden)return
+      try{
+        const values=await call('desktops')
+        for(const [id,detail] of details)if(values[id])detail.textContent=values[id]
+      }catch{}
+      if(active())setTimeout(poll,5000)
+    }
+    poll();return
+  }
+  body.append(el('p','muted','Чаты открываются для просмотра. Для продолжения Desk подключается к Codex на выбранном ПК с записью в рабочую папку и подтверждением действий. Если чат занят в VS Code, можно добавить сообщение в очередь.'))
+  body.append(el('p','muted','Закрытие окна оставляет сервер на этом компьютере работающим. Для продолжения удалённых задач сохраняйте соединение с другими ПК.'))
+  const status=el('p','error')
+  body.append(btn('Завершить работу Desk',async()=>{
+    if(!confirm('Закрыть локальный сервер Desk и его подключения?'))return
+    try{await call('close');gate('Сервер остановлен. Для нового подключения откройте ярлык Handoff Desk.')}
+    catch(e){if(active())status.textContent=e.message}
+  }),status)
+}
+function wire(s){
+  const {c,query}=s
+  query('thread-pick').onclick=()=>picker(s)
+  query('new-thread').onclick=()=>picker(s,true)
+  c.field.oninput=()=>{draft(s);label(s)}
+  c.field.onkeydown=e=>{
+    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
+      e.preventDefault()
+      if(!e.repeat&&!query('hd-send').disabled)send(s)
+    }
+  }
+  c.pin=true
+  c.log.onscroll=()=>{
+    if(c.node.hidden)return
+    c.pin=isBottom(c.log)
+    query('jump').hidden=c.pin
+  }
+  const resize=new ResizeObserver(()=>{
+    if(c.node.hidden)return
+    if(c.pin)c.log.scrollTop=c.log.scrollHeight
+    query('jump').hidden=isBottom(c.log)
+  })
+  resize.observe(c.log)
+  query('jump').onclick=()=>c.log.scrollTop=c.log.scrollHeight
+  query('hd-send').onclick=()=>send(s)
+  query('enqueue').onclick=()=>send(s,true)
+  query('stop').onclick=async()=>{
+    if(confirm('Остановить текущий ответ на '+chats[s.i].host+'?'))await perform(s,'interrupt')
+  }
+}
+async function init(){
+  document.documentElement.dataset.theme=get('theme','system')
+  const grant=location.hash.slice(1)
+  if(grant){
+    history.replaceState(null,'','/')
+    session=(await call('unlock',{grant})).session
+    sessionStorage.setItem('desk.session',session)
+  }
+  if(!session){gate(location.protocol==='https:'?'Подключи телефон через QR-код в Handoff Desk на компьютере.':'Откройте ярлык Handoff Desk на рабочем столе этого ПК. Он создаст защищённое подключение.');return}
+  const info=await call('bootstrap')
+  hosts=info.hosts
+  mobile=!!info.mobile
+  $('#gate').hidden=true
+  $('#handoff-desk').hidden=false
+  $('#settings').onclick=$('#devices').onclick=preferences
+  deviceStatus()
+  const pins=get('slots',[])
+  const sorted=hosts.slice().sort((a,b)=>Number(b.local)-Number(a.local))
+  slots.forEach((s,i)=>{
+    wire(s)
+    const pin=pins[i]
+    const known=pin?.id&&showDevice(pin.host)
+    connect(s,known||sorted[i],known?pin:null)
+  })
+  activity()
+}
+init().catch(error=>{if(!stopped)gate(error.message)})
+})()

@@ -1,0 +1,38 @@
+'use strict';
+// A fresh local app-server, no user prompt, conversation or inference request.
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {spawn}=require('node:child_process');
+const readline=require('node:readline');
+const dir=path.join(os.homedir(),'.share-codex-skills','records');
+const expected=fs.readdirSync(dir).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5));
+const child=process.platform==='win32' ?
+  spawn(process.env.ComSpec,['/d','/c','codex.cmd app-server'],{windowsHide:true}) :
+  spawn('codex',['app-server']);
+const io=readline.createInterface({input:child.stdout});
+child.stderr.resume();
+let done=false;
+function finish(ok,out){
+  if(done)return;
+  done=true;
+  console.log(JSON.stringify(out)); process.exitCode=ok?0:1;
+  child.stdin.end(); clearTimeout(timer);
+}
+const timer=setTimeout(()=>{finish(false,{message:'Codex timeout'});child.kill();},30000);
+child.once('error',e=>finish(false,{message:e.message}));
+child.once('close',code=>{if(!done)finish(false,{exit:code});});
+function send(obj){child.stdin.write(JSON.stringify(obj)+'\n');}
+io.on('line',line=>{
+  let msg; try{msg=JSON.parse(line);}catch{return;}
+  if(msg.error)return finish(false,{error:msg.error.code});
+  if(msg.id===1){
+    send({method:'initialized',params:{}});
+    send({id:2,method:'skills/list',params:{cwds:[process.cwd(),os.homedir()],forceReload:true}});
+  } else if(msg.id===2) {
+    const report=msg.result.data.map(d=>{
+      const found=d.skills.filter(s=>expected.includes(s.name)&&s.enabled!==false&&s.scope.toLowerCase()==='user');
+      return {cwd:d.cwd,skills:found.length,missing:expected.filter(id=>!found.some(s=>s.name===id)),errors:d.errors?.length||0};
+    });
+    finish(expected.length>0&&report.length>0&&report.every(d=>!d.missing.length),report);
+  }
+});
+send({id:1,method:'initialize',params:{clientInfo:{name:'share_codex_skills_check',title:'ShareCodexSkills',version:'0.1.3'}}});

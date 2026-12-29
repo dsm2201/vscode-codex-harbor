@@ -1,0 +1,185 @@
+"use strict";
+const {test}=require("node:test"),assert=require("node:assert/strict"),path=require("node:path"),os=require("node:os"),fs=require("node:fs");
+const {randomUUID}=require("node:crypto");
+const {Continuity,excerpt}=require("../lib/continuity");
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function fixture(t){
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),"handoff-memory-")),key=randomUUID(),next=randomUUID(),turn=randomUUID();
+    const cwd="D:\\Work\\One",calls=[],events=[],opt={};
+    const thread=id=>({id,cwd,status:{type:"idle"},name:"Layout",model:"test"});
+    const request=async(method,p)=>{
+        calls.push({method,p});
+        if(opt.failRead&&method==="thread/read"){opt.failRead--;throw Error("timeout");}
+        if(method==="thread/read")return {thread:{...thread(p.threadId),cwd:opt.wrongFolder?"D:\\Other":cwd}};
+        if(method==="thread/queue/list")return {data:opt.queued?[{}]:[]};
+        if(method==="thread/turns/list"){
+            if(p.threadId===key)return {data:[{id:turn,items:[{type:"agentMessage",text:"Решил использовать белый фон."}]}]};
+            return {data:[{id:"summary",status:"completed",items:[
+                {type:"userMessage",content:[{type:"text",text:calls.find(c=>c.method==="turn/start").p.input[0].text}]},
+                {type:"agentMessage",text:"Отложена проверка экрана."}]}]};
+        }
+        if(method==="thread/start"){
+            if(opt.lostStart)throw Error("dropped");
+            return {thread:thread(next)};
+        }
+        if(method==="turn/start"){
+            if(opt.lostAck)throw Error("timeout");
+            return {turn:{id:"summary",status:"completed"}};
+        }
+        return {};
+    };
+    const create=()=>new Continuity({dir,call:request,busy:()=>opt.busy,notify:(k,x)=>events.push(x),delay:12,wait:200});
+    const c=create(),watch=a=>a.watch(thread(key));
+    const emit=(method,p)=>c.event({method,params:{threadId:key,turnId:turn,...p}});
+    const usage=n=>emit("thread/tokenUsage/updated",{tokenUsage:{last:{totalTokens:n},modelContextWindow:100}});
+    const finish=(status="completed")=>emit("turn/completed",{turn:{id:turn,status}});
+    const count=m=>calls.filter(v=>v.method===m).length;
+    watch(c);emit("turn/started",{turn:{id:turn}});
+    emit("item/completed",{item:{type:"userMessage",content:[{type:"text",text:"Добавить экран\nпароль это частная строка"},{type:"image",url:"do-not-save"}]}});
+    t.after(()=>{
+        for(const row of c.rows.values()){clearTimeout(row.wake);clearTimeout(row.timer);}
+        fs.rmSync(dir,{recursive:true,force:true,maxRetries:4});
+    });
+    return {dir,key,next,turn,cwd,events,opt,calls,c,watch,create,emit,usage,finish,count};
+}
+test("80 percent at a safe boundary creates one verified summary, even after 300 overlapping calls",async t=>{
+    const f=fixture(t);
+    f.usage(80);await sleep(25);assert.equal(f.calls.length,0);
+    f.finish();await sleep(65);
+    await Promise.all(Array.from({length:300},()=>f.c.move(f.key)));
+    assert.equal(f.count("thread/start"),1);assert.equal(f.count("turn/start"),1);
+    const start=f.calls.find(c=>c.method==="turn/start").p;
+    assert.equal(start.threadId,f.next);assert.equal(start.cwd,f.cwd);
+    assert.match(start.input[0].text,/белый фон/);assert.match(start.input[0].text,/Добавить экран/);
+    assert.doesNotMatch(start.input[0].text,/частная строка|do-not-save/);
+    const second=f.create();f.watch(second);assert.equal(f.events.at(-1).next,f.next);
+    assert.equal(f.count("turn/start"),1);
+});
+async function archiveFixture(t){
+    const f=fixture(t),{c,key,next,cwd}=f;
+    f.finish();await c.move(key,true);
+    const {Owner}=require("../lib/deskHost");
+    const owner=new Owner(()=>{},f.dir);
+    owner.call=c.call;
+    c.busy=owner.memory.busy;
+    owner.memory=c;
+    const viewer={ready:true,chats:new Set([key,next]),watched:new Set([key,next])};
+    const bridge={ready:true,mobile:true};
+    owner.clients.add(viewer);owner.clients.add(bridge);
+    const archive=(params={})=>owner.archivePrevious(bridge,{threadId:key,next,cwd,...params});
+    return {...f,owner,viewer,bridge,archive};
+}
+test("only the newly verified, attached pair may archive once, even with concurrent callers",async t=>{
+    const f=await archiveFixture(t);
+    const results=await Promise.all([f.archive(),f.archive(),f.archive()]);
+    assert.equal(results.filter(r=>r.archived).length,1);
+    assert.deepEqual(f.calls.filter(r=>r.method==="thread/archive").map(r=>r.p),[{threadId:f.key}]);
+    assert.equal((await f.archive()).archived,false);
+    assert.equal(f.count("turn/start"),1);
+});
+test("skip archive for changed history, queue, approval, wrong chat, detached viewer or old link",async t=>{
+    const f=await archiveFixture(t);
+    for(const params of [{next:randomUUID()},{threadId:randomUUID()},{cwd:"D:\\another"}])
+        assert.equal((await f.archive(params)).archived,false);
+    f.viewer.watched.delete(f.next);
+    assert.equal((await f.archive()).archived,false);
+    f.viewer.watched.add(f.next);
+    f.owner.requests.set("approval",{key:f.key});
+    assert.equal((await f.archive()).archived,false);
+    f.owner.requests.clear();
+    f.opt.queued=true;
+    assert.equal((await f.archive()).archived,false);
+    f.opt.queued=false;
+    const history=f.c.history.bind(f.c);
+    for(const changed of [f.key,f.next]){
+        f.c.history=id=>id===changed?[{id:randomUUID(),status:"completed"}]:history(id);
+        assert.equal((await f.archive()).archived,false);
+    }
+    f.c.history=history;
+    const restarted=f.create();f.watch(restarted);f.owner.memory=restarted;
+    assert.equal((await f.archive()).archived,false);
+    assert.equal(f.count("thread/archive"),0);
+});
+test("uncertain archive is never sent twice",async t=>{
+    const f=await archiveFixture(t);
+    f.owner.call=async(m,p)=>{
+        const result=await f.c.call(m,p);
+        if(m==="thread/archive")throw Error("lost reply");
+        return result;
+    };
+    await assert.rejects(f.archive(),/lost reply/);
+    assert.equal((await f.archive()).archived,false);
+    assert.equal(f.count("thread/archive"),1);
+});
+test("manual start, mismatched cwd, interrupted turn, queue and pending approvals",async t=>{
+    const f=fixture(t);
+    f.usage(79);f.finish();await sleep(35);assert.equal(f.calls.length,0);
+    f.usage(100);f.finish("interrupted");await sleep(40);assert.equal(f.count("turn/start"),0);
+    for(const issue of ["queued","busy","wrongFolder"]){
+        f.opt[issue]=true;await f.c.move(f.key,true);f.opt[issue]=false;
+        assert.equal(f.count("thread/start"),0);
+    }
+    await f.c.move(f.key,true);assert.equal(f.count("turn/start"),1);
+});
+test("compaction marker retained through a short next sample, stale and invalid samples ignored",async t=>{
+    const f=fixture(t);
+    f.usage(-1);f.usage(NaN);f.emit("thread/tokenUsage/updated",{turnId:"previous",tokenUsage:{last:{totalTokens:99},modelContextWindow:100}});
+    assert.equal(f.c.rows.get(f.key).high,false);
+    f.emit("item/started",{item:{type:"contextCompaction"}});f.usage(5);f.finish();await sleep(65);
+    assert.equal(f.count("turn/start"),1);
+});
+test("lost turn/start response, verify existing receipt from history after restart without a new submission",async t=>{
+    const f=fixture(t);f.opt.lostAck=true;f.finish();await f.c.move(f.key,true);
+    assert.equal(f.events.at(-1).state,"uncertain");
+    f.watch(f.create());await sleep(40);
+    assert.equal(f.events.at(-1).next,f.next);assert.equal(f.count("turn/start"),1);
+});
+test("lost thread/start response and duplicate workers never create a second chat",async t=>{
+    const f=fixture(t);f.opt.lostStart=true;f.finish();
+    const other=f.create();f.watch(other);
+    await Promise.all([f.c.move(f.key,true),other.move(f.key,true)]);
+    const third=f.create();f.watch(third);await sleep(20);
+    assert.equal(f.count("thread/start"),1);assert.equal(f.count("turn/start"),0);
+});
+test("two failed reads are retried, a write is never retried",async t=>{
+    const f=fixture(t);f.opt.failRead=2;f.finish();await f.c.move(f.key,true);
+    assert.ok(f.count("thread/read")>=4);assert.equal(f.count("turn/start"),1);
+});
+test("local early checkpoint records file, exit code and unfinished step without command output",async t=>{
+    const f=fixture(t);
+    f.emit("item/completed",{item:{type:"fileChange",status:"completed",changes:[{path:"d:\\a\\editor.js"}]}});
+    f.emit("item/completed",{item:{type:"commandExecution",command:"npm test --sensitive-args",exitCode:1,aggregatedOutput:"never-record-this"}});
+    f.emit("item/started",{item:{type:"commandExecution"}});
+    await sleep(650);
+    const text=fs.readFileSync(path.join(f.dir,f.key,"CURRENT.md"),"utf8");
+    assert.match(text,/editor\.js/);assert.match(text,/код 1/);assert.match(text,/незавершённой/);
+    assert.doesNotMatch(text,/never-record-this|sensitive-args|частная строка/);
+    assert.equal(excerpt("secret=hello"),"");
+});
+test("nested SSH handles pipes without changing desktop or custom-key transport",()=>{
+    const {pipeSSH,sshExe}=require("../lib/transport");
+    const env={SSH_CONNECTION:"nested",ProgramFiles:"C:\\Program Files"};
+    assert.equal(pipeSSH({},env,()=>true),path.join(env.ProgramFiles,"Git","usr","bin","ssh.exe"));
+    assert.equal(pipeSSH({},env,()=>false),sshExe);
+    assert.equal(pipeSSH({serverKey:true},env,()=>true),sshExe);
+    assert.equal(pipeSSH({},{...env,SSH_CONNECTION:""},()=>true),sshExe);
+    assert.equal(pipeSSH({},{...env,HOME:"other"},()=>true),sshExe);
+});
+test("disable monitoring clears the outstanding timer",async t=>{
+    const f=fixture(t);f.usage(81);f.finish();f.c.watch({id:f.key,cwd:f.cwd},0);await sleep(30);
+    assert.equal(f.count("thread/start"),0);
+});
+
+test("project context hint survives the read-only summary and does not send an extra turn",async t=>{
+    const f=fixture(t);
+    let inherited;
+    f.c.projects={inherit:(k,t)=>{inherited=[k,t.id]},context:cwd=>({cwd,skill:"sample",context:".ai/PROJECT_CONTEXT.md"})};
+    f.usage(90);f.finish();await f.c.move(f.key);
+    const turns=f.calls.filter(c=>c.method==="turn/start");
+    assert.equal(turns.length,1);
+    assert.equal(turns[0].p.sandboxPolicy.type,"readOnly");
+    assert.deepEqual(inherited,[f.key,f.next]);
+    assert.match(turns[0].p.input[0].text,/"skill":"sample"/);
+    assert.match(turns[0].p.input[0].text,/\.ai\/PROJECT_CONTEXT.md/);
+    assert.equal(f.c.rows.get(f.key).next,f.next);
+});

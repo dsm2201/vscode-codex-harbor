@@ -1,0 +1,36 @@
+#harbor,#harbor-main{--sea:#63d5bf;--line:color-mix(in srgb,var(--vscode-foreground) 15%,transparent);--wash:color-mix(in srgb,var(--vscode-foreground) 4%,transparent);font:var(--vscode-font-size)/1.5 var(--vscode-font-family);color:var(--vscode-foreground);box-sizing:border-box}
+.vscode-light #harbor,.vscode-light #harbor-main{--sea:#007663}
+#harbor{display:flex;align-items:center;flex-wrap:wrap;gap:3px 4px;position:sticky;top:0;z-index:100;padding:10px 0 9px;background:var(--vscode-editor-background);border-bottom:1px solid var(--line);margin:0 auto 13px;max-width:1100px}
+#harbor .harbor-brand{display:flex;align-items:center;color:var(--sea);font-size:15px;letter-spacing:-.3px;font-weight:650;gap:6px;margin:0 12px 0 2px}
+#harbor .harbor-brand svg{width:24px;height:24px}
+#harbor button{display:inline-block;font:inherit;font-weight:500;line-height:1.55;border:none;min-width:0;width:auto;height:auto;box-shadow:none;padding:5px 9px;margin:0;border-radius:6px;background:transparent;color:inherit;cursor:pointer}
+#harbor button[aria-current]{background:color-mix(in srgb,var(--sea) 14%,transparent);color:var(--sea)}
+#harbor button:hover,#harbor-main .minor:hover{background:var(--vscode-toolbar-hoverBackground)}
+#harbor button:focus-visible,#harbor-main :focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:1px}
+#harbor-main [hidden]{display:none!important}
+#harbor-main{max-width:800px;margin:0 auto;padding:clamp(12px,4vw,36px) 2px 40px;font-size:14px}
+#harbor-main .eyebrow{display:flex;align-items:center;gap:11px;color:var(--sea);font-size:12px;font-weight:600;letter-spacing:.3px}
+#harbor-main .version{color:var(--vscode-descriptionForeground);border:1px solid var(--line);padding:1px 7px;border-radius:10px;font-weight:400}
+#harbor-main h1{font-size:clamp(24px,5vw,36px);line-height:1.2;font-weight:600;letter-spacing:-1px;margin:10px 0 6px}
+#harbor-main h2{font-size:17px;font-weight:600;margin:27px 0 8px}
+#harbor-main p,#harbor-main small{display:block;color:var(--vscode-descriptionForeground);line-height:1.5;margin:3px 0 0}
+#harbor-main p{margin-bottom:20px}
+#harbor-main small{font-size:13px;font-weight:400}
+#harbor-main .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(202px,100%),1fr));gap:10px}
+#harbor-main button,#harbor-main select{border-radius:6px;color:var(--vscode-button-foreground);background:var(--vscode-button-background);border:1px solid transparent;cursor:pointer;font:inherit;padding:7px 13px}
+#harbor-main button:disabled{opacity:.55;cursor:default}
+#harbor-main button:hover{background:var(--vscode-button-hoverBackground)}
+#harbor-main .grid button,#harbor-main .minor,#harbor-main .release{background:var(--wash);border:1px solid var(--line);color:inherit}
+#harbor-main .grid button{padding:14px;text-align:left;border-radius:10px}
+#harbor-main b{display:flex;justify-content:space-between;font-size:15px;font-weight:600}
+#harbor-main b span{color:var(--sea)}
+#harbor-main .grid button:hover{border-color:var(--sea);background:color-mix(in srgb,var(--sea) 6%,transparent)}
+#harbor-main .rule,#harbor-main .buttons{display:flex;align-items:center;gap:10px;justify-content:space-between;border-top:1px solid var(--line);padding:13px 0}
+#harbor-main .buttons{justify-content:flex-start;flex-wrap:wrap;border:0;padding:16px 0 0}
+#harbor-main input{width:17px;height:17px;flex-shrink:0;accent-color:var(--sea)}
+#harbor-main select{background:var(--vscode-dropdown-background);border-color:var(--line);color:var(--vscode-dropdown-foreground)}
+#harbor-main .release{margin:20px 0;padding:20px;border-radius:10px}
+#harbor-main strong{font-size:17px;font-weight:600}
+#harbor-main #notes{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85;margin:0 0 24px}
+@media(max-width:740px){#harbor .harbor-brand{display:none}#harbor{gap:2px}#harbor button{font-size:12px;padding:5px 6px}}
+@media(max-width:495px){#harbor button{flex:1 0 30%}}

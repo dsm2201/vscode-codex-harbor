@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Handoff Desk</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/layout.js"></script>
+  <script defer src="/ui.js"></script>
+</head>
+<body>
+<section id="gate"><img src="/icon.svg" width="50" height="50" alt=""><h1>Handoff Desk</h1><p>Проверяю подключение…</p></section>
+<div id="handoff-desk" hidden lang="ru" aria-label="Handoff Desk">
+  <div class="hd-window">
+    <header class="hd-top">
+      <div class="hd-brand">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect width="28" height="28" rx="8" fill="var(--accent-hd)"></rect>
+          <path d="M7.5 8v12M20.5 8v12M12 14h4M14 11.7l2.4 2.3-2.4 2.3" stroke="var(--on-hd)" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"></path>
+        </svg>
+        <span>Handoff <span class="hd-suffix">Desk</span></span>
+        <button id="devices" type="button">Мои ПК</button>
+        <button id="running" type="button" hidden>Задачи</button>
+      </div>
+      <div class="hd-modes" role="group" aria-label="Вид чатов">
+        <button type="button" data-mode="desk"><span data-icon="split"></span>Панели</button>
+        <button type="button" data-mode="columns"><span data-icon="columns"></span>Колонки</button>
+        <button type="button" data-mode="focus"><span data-icon="focus"></span>Фокус</button>
+      </div>
+      <div class="hd-actions">
+        <button id="settings" title="Настройки и состояние" aria-label="Настройки" type="button"><span data-icon="cog"></span></button>
+        <button type="button" data-action="back" hidden><span data-icon="back"></span><span class="hd-return"></span><kbd>Esc</kbd></button>
+        <button type="button" data-action="edit"><span data-icon="adjust"></span>Настроить</button>
+      </div>
+      <div class="hd-editbar" hidden>
+        <button type="button" data-action="snap" aria-pressed="true" data-tooltip="Удерживайте Alt для точной подгонки"><span data-icon="magnet"></span>Привязка</button>
+        <div class="hd-history">
+          <button type="button" data-action="undo" data-tooltip="Отменить действие · Ctrl+Z" aria-label="Отменить действие"><span data-icon="undo"></span></button>
+          <button type="button" data-action="redo" data-tooltip="Повторить · Ctrl+Y" aria-label="Повторить"><span data-icon="redo"></span></button>
+        </div>
+        <button type="button" data-action="reset" data-tooltip="Вернуть исходные размеры и порядок"><span data-icon="reset"></span>Сбросить</button>
+        <button type="button" data-action="cancel">Отмена</button>
+        <button type="button" data-action="save" class="hd-primary"><span data-icon="check"></span>Готово</button>
+      </div>
+    </header>
+    <div class="hd-help" hidden>
+      <strong></strong><span>Тяните за края и углы. Перенесите карточку на центр соседней для обмена или на её край для стыковки.</span>
+    </div>
+    <div class="hd-strip" hidden></div>
+    <div class="hd-viewport">
+      <div class="hd-board">
+        <div class="hd-lines"></div>
+        <div class="hd-guide hd-gx" hidden></div><div class="hd-guide hd-gy" hidden></div>
+        <div class="hd-preview" hidden><span></span></div>
+        <div class="hd-metric" hidden></div>
+      </div>
+    </div>
+    <div class="hd-live" aria-live="polite"></div>
+  </div>
+</div>
+
+<dialog id="dialog" aria-labelledby="modal-heading">
+  <header><h2 id="modal-heading"></h2><button id="dismiss" aria-label="Закрыть" type="button">×</button></header>
+  <div id="body"></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>

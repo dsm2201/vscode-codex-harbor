@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-@nonce@'; style-src @origin@; img-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="@css@">
+<script nonce="@nonce@" defer src="@js@"></script>
+<title>Handoff Desk</title>
+</head>
+<body>
+<main>
+<header>
+<div class="brand"><svg width="35" height="35" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="currentColor"/><path d="M7.5 8v12M20.5 8v12M12 14h4M14 11.7l2.4 2.3-2.4 2.3" stroke="white" fill="none" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<h1>Handoff <span>Desk</span></h1><span id="status" role="status">Подключение…</span></div>
+<nav><button id="refresh" title="Проверить подключения и перечитать список">↻&ensp;Обновить</button><button id="setup">Компьютеры</button></nav>
+</header>
+<section class="toolbar">
+<div><h2>Выбери чаты</h2><p>Каждый откроется в своей вкладке Codex и продолжит работу на выбранном ПК.</p></div>
+<div class="views" aria-label="Раскладка">
+<button id="columns" aria-pressed="true"><svg viewBox="0 0 20 18" width="18" height="18" aria-hidden="true"><path d="M2 2h16v14H2zM7 2v14M13 2v14"/></svg>Колонки</button>
+<button id="panels" aria-pressed="false"><svg viewBox="0 0 20 18" width="18" height="18" aria-hidden="true"><path d="M2 2h16v14H2zM12 2v14M12 9h6"/></svg>Панели</button>
+</div>
+</section>
+<div id="error" role="alert" hidden></div>
+<section id="cards"><div class="loading">Загружаю список компьютеров…</div></section>
+<footer><div><strong id="summary">Подключаюсь к Handoff…</strong><p id="note">Здесь можно выбрать несколько чатов одного компьютера.</p></div>
+<button id="open" disabled>Открыть чаты&ensp;→</button></footer>
+</main>
+</body></html>

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src %CSP%; script-src 'nonce-%NONCE%'; base-uri 'none'; form-action 'none';">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Библиотека навыков</title><link href="%STYLE%" rel="stylesheet">
+</head><body>
+<header>
+  <div class="brand"><svg width="29" height="29" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="currentColor"/><path d="M8 9v14m5-14v14m4-14 6 14M8 13h5" stroke="var(--bg)" stroke-width="2.6" stroke-linecap="round"/></svg> Библиотека навыков</div>
+  <nav><button id="settings">Компьютеры</button><button id="create">＋ Навык</button><button id="check">Проверить SSH</button><button class="primary" id="sync">Синхронизировать</button></nav>
+</header>
+<main>
+<section id="machines" aria-label="Фильтр по компьютеру"></section>
+<div id="feedback" aria-live="polite"></div>
+<div class="work">
+  <aside>
+    <div class="row"><h2>Библиотека</h2><span id="count"></span></div>
+    <input id="query" type="search" placeholder="Поиск по тексту и проекту" aria-label="Поиск по тексту и проекту">
+    <div class="tabs"><button class="selected" id="all">Все</button><button id="attention">Есть изменения</button></div>
+    <div id="results"></div>
+  </aside>
+  <article id="detail"></article>
+</div>
+</main>
+<script nonce="%NONCE%" src="%SCRIPT%"></script>
+</body></html>
