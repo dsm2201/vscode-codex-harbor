@@ -174,9 +174,40 @@ async function commit(store, preview, transport=ssh) {
   const {snapshots,updates,conflicts,config}=preview;
   const failures=preview.failures.slice(), applied=[];
   const localDevice=config.device;
-  const result=await Promise.all(snapshots.map(async before=>{
+  // The confirmation dialog can stay open while a source is edited or a
+  // policy is added. Re-check participants that already held these skills.
+  // Receivers still check expected hashes inside their write locks.
+  const targets=new Map([...updates.values()].flat().map(x=>[x.item.id,digest(x.item)])),stale=new Set();
+  const checkSource=async before=>{
     const peer=before.device;
-    const changes=updates.get(peer);
+    const held=[...targets.keys()].filter(id=>Object.hasOwn(before.entries,id));
+    if(!held.length)return before;
+    let current;
+    try{
+      current=verifySnap(peer===localDevice?store.snapshot():await transport(peer,{method:'read'}),peer);
+    }catch(e){
+      for(const id of held)stale.add(id);
+      failures.push({peer,error:e.message});
+      return null;
+    }
+    for(const id of held){
+      const hash=Object.hasOwn(current.entries,id)&&digest(current.entries[id]);
+      if(current.blocked[id]||current.external.includes(id)||
+          (hash!==digest(before.entries[id])&&hash!==targets.get(id))){
+        stale.add(id);
+        failures.push({peer,error:id+' · данные изменились после просмотра. Проверьте заново'});
+      }
+    }
+    return current;
+  };
+  const checked=await Promise.all(snapshots.map(s=>s.device===localDevice?s:checkSource(s)));
+  const local=checked.findIndex(s=>s?.device===localDevice);
+  if(local!==-1)checked[local]=await checkSource(checked[local]);
+  check(JSON.stringify(config)===JSON.stringify(store.config()),'Настройки изменились. Обновите список');
+  const result=await Promise.all(checked.filter(Boolean).map(async before=>{
+    const peer=before.device;
+    const changes=updates.get(peer).filter(({item})=>!stale.has(item.id)&&
+      (!Object.hasOwn(before.entries,item.id)||digest(before.entries[item.id])!==targets.get(item.id)));
     if (!changes.length) return before;
     try {
       const group=[localDevice,...config.peers].filter(name=>name!==peer);

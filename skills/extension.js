@@ -94,6 +94,7 @@ function activate(context) {
         if(msg.type==='create')return create();
         if(msg.type==='reload'){refresh();return;}
         if(msg.type==='run')return tick(true);
+        if(msg.type==='catalogRead'||msg.type==='catalogOpen')return control.handle(msg,()=>refresh());
         if(['adopt','autoGroup','interval','suggest','gitList','gitCompare','pin','mute','learn','preview','gitDoc','gitOpen','gitUpdate'].includes(msg.type)){
           if(!msg.type.startsWith('git')&&msg.type!=='preview')check(!busy,'Идёт обмен');
           await control.handle(msg,()=>{

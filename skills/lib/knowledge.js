@@ -58,6 +58,24 @@ function readDecisions(cwd){
   check(safeFile(file),'Проверьте размер и тип файла контекста');
   return parse(fs.readFileSync(file,'utf8'));
 }
+// Only counts and coverage are shown in the panel. This must not trigger a capture.
+function coverage(store,row){
+  if(!row.learn||row.copy||row.muted)return;
+  const cwd=row.cwd;
+  try{
+    if(!contextFile(cwd))return {status:'missing',count:0};
+    const expected=readDecisions(cwd),count=expected.size;
+    if(!count)return {status:'empty',count};
+    const id=notesId(row),{item,status}=store.current(id);
+    if(row.ambiguous||row.missing?.length)return {status:'review',count};
+    if(status==='absent')return {status:'pending',count};
+    if(status!=='clean'||!item||!row.skills.includes(id)||revision(item).note!==label||
+       item.sources.length!==1||item.sources[0].device!==store.config().device||
+       !same(item.sources[0].path,cwd))return {status:'review',count};
+    const saved=parse(item.body);
+    return {count,status:[...expected].every(([key,v])=>JSON.stringify(saved.get(key))===JSON.stringify(v))?'saved':'pending'};
+  }catch{return {status:'review'};}
+}
 function learn(store,map,{dirty=()=>false}={}){
   const cfg=settings(store),updated=[],issues=[];
   for(const row of map.routes){
@@ -95,4 +113,4 @@ function learn(store,map,{dirty=()=>false}={}){
   if(updated.length)store.index();
   return {updated,issues};
 }
-module.exports={learn,parse,notesId,readDecisions,contextFile};
+module.exports={learn,parse,notesId,readDecisions,contextFile,coverage};

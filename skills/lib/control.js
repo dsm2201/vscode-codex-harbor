@@ -5,20 +5,23 @@ const {settings,edit,pin,intervals}=require('./preferences');
 const {projectIndex}=require('./projectSkills');
 const {route,same}=require('../../lib/skillRoutes');
 const sync=require('./devSync');
+const {coverage}=require('./knowledge');
 
 function controls(vscode,store){
   const {window,workspace,commands,Uri}=vscode;
+  const directory=require('./catalog').catalog(vscode);
   let copies=[],checking=false,updating=false,checked;
   function state(map){
     const cfg=settings(store);
-    const projects=map.routes.map(r=>({...r,name:path.basename(r.cwd),
+    const projects=map.routes.map(r=>({...r,name:path.basename(r.cwd),decisions:coverage(store,r),
       selected:route(map,r.cwd).filter(x=>!map.blocked.includes(x.id)),
       git:copies.find(v=>same(v.cwd,r.cwd))}));
     const {auto,adopt,suggest,peers,interval}=cfg;
-    return {projects,auto,adopt,suggest,peers,interval,status:store.local('harbor-status'),checked,checking,updating};
+    return {projects,auto,adopt,suggest,peers,interval,status:store.local('harbor-status'),checked,checking,updating,catalog:directory.state()};
   }
   async function handle(msg,refresh){
     check(workspace.isTrusted,'Откройте доверенное окно');
+    if(msg.type==='catalogRead'||msg.type==='catalogOpen')return directory.handle(msg,refresh);
     const cfg=settings(store);
     if(msg.type==='adopt'){
       if(!cfg.adopt&&!await window.showInformationMessage('Включить учёт локальных навыков?',{modal:true,

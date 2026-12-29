@@ -29,7 +29,12 @@ test('real local rules and exact local source select different projects without 
   assert.deepEqual(items,[{cwd:b,id:'demo-chat-desktop'},{cwd:a,id:'sample'}]);
   assert.equal(JSON.stringify(items).includes('private-test-data'),false);
   assert.deepEqual(publish(f.store,[f.root]),items);
-  assert.equal(fs.readdirSync(f.store.state).length,1);
+  assert.deepEqual(fs.readdirSync(f.store.state).sort(),['project-map.json','project-routes.json']);
+  for(const name of fs.readdirSync(f.store.state)){
+    const raw=fs.readFileSync(path.join(f.store.state,name),'utf8');
+    assert.deepEqual(JSON.parse(raw).items,items);
+    assert.ok(!raw.includes('private-test-data'));
+  }
 });
 test('ambiguous maps, stale skills, archived and blocked entries are ignored',t=>{
   const f=make(t);

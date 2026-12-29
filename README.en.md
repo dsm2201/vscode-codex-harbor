@@ -47,6 +47,12 @@ For scheduled exchange, select the same trusted group on every PC. Each particip
 
 DevSync shows Git working copies with AGENTS.md and HANDOFF.md. Compare GitHub repositories across the group by commit and local change count. A clean main branch can be updated by reviewing and confirming a fast-forward. Skill exchange never performs a Git update.
 
+Projects shows how many saved decisions are reflected in the skill and which folders need review. The automation panel summarizes folder status. Harbor 2.6.2 keeps the new routing index in `project-routes.json` alongside the compatibility index. Reload all windows after active tasks finish. Use manual sync in an updated window after reviewing group membership. Older 2.5.x windows may still use the full address book.
+
+### OpenAI catalog
+
+Request the [OpenAI plugin directory](https://github.com/openai/plugins/blob/main/.agents/plugins/marketplace.json) from the Skills panel. Harbor lists Codex entries hosted directly in that repository. Search runs locally and the list stays in memory. The GitHub button opens the source for review. Browsing does not install plugins or add skills to SCS. Review permissions, scripts and licenses before installation. If you separately install a user skill into a watched folder, discovery and sync settings may apply.
+
 ### Local skill discovery
 
 Enable local discovery in Skills → Automation on each trusted PC. Harbor checks user folders under `~/.agents/skills` and `~/.codex/skills`, excluding `.system`. The current files stay in place. Harbor versions SKILL.md, optional agents/openai.yaml and UTF-8 reference documents (md, txt, json, yaml or yml) together, up to 64 files and 192 KiB per skill. All group members receive managed content when sync is enabled. Review sensitive material before opting in.

@@ -35,6 +35,57 @@ test('only approved facts from a dedicated section, no examples or arbitrary tex
     assert.throws(()=>parse(decision+' '+sample));
   }
 });
+test('a legacy window cannot replace multiple bindings or undo a muted project',t=>{
+  const f=fixture(t);
+  for(const name of ['demo','second','project-continuity'])f.add(name);
+  const legacy=()=>fs.writeFileSync(f.projects.map,JSON.stringify({version:1,items:[{id:'demo',cwd:f.cwd}]}));
+  const selected=()=>f.projects.selected(f.cwd).map(x=>x.name);
+  legacy();assert.deepEqual(selected(),['project-continuity','demo']);
+  pin(f.store,f.cwd,{skills:['demo','second']});f.scan();legacy();
+  assert.deepEqual(selected(),['project-continuity','demo','second']);
+  pin(f.store,f.cwd,{muted:true});f.scan();legacy();
+  assert.deepEqual(selected(),['project-continuity']);
+  const damaged=f.projects.projection();
+  damaged.items.push(null);
+  fs.writeFileSync(f.projects.routes,JSON.stringify(damaged));
+  assert.deepEqual(selected(),[]);
+  assert.ok(f.projects.list().items.some(item=>item.cwd===f.cwd));
+  fs.writeFileSync(f.projects.routes,'{');
+  assert.deepEqual(selected(),[]);
+  f.scan();assert.deepEqual(selected(),['project-continuity']);
+});
+test('a new policy on a single-file record blocks partial transfer and implicit selection',t=>{
+  const f=fixture(t);f.add('demo');
+  const dir=path.join(f.store.root,'demo','agents');fs.mkdirSync(dir);
+  for(const line of ['"allow_implicit_invocation": false',"'allow_implicit_invocation': false",
+      'allow_implicit_invocation: "false"','allow_implicit_invocation: off','{allow_implicit_invocation: false}']){
+    fs.writeFileSync(path.join(dir,'openai.yaml'),'policy:\n  '+line);
+    assert.equal(f.projects.skill('demo'),undefined);
+    assert.equal(f.store.snapshot().blocked.demo,'resources');
+  }
+  fs.writeFileSync(path.join(dir,'openai.yaml'),'policy: {allow_implicit_invocation: true}');
+  assert.ok(f.projects.skill('demo'));
+});
+test('decision coverage distinguishes permission, blank, pending, captured and manual edits without writing',t=>{
+  const f=fixture(t),control=require('../lib/control').controls({},f.store);
+  const state=()=>control.state(require('../lib/projectSkills').projectIndex(f.store,[f.root])).projects[0].decisions;
+  f.add('demo');
+  assert.equal(state(),undefined);
+  pin(f.store,f.cwd,{learn:true});
+  assert.equal(state().status,'missing');
+  fs.writeFileSync(f.file,'Пример');assert.equal(state().status,'empty');
+  fs.writeFileSync(f.file,decision);
+  assert.deepEqual(state(),{status:'pending',count:1});
+  const id='harbor-notes-demo';
+  assert.equal(f.store.current(id).status,'absent');
+  f.scan();assert.deepEqual(state(),{status:'saved',count:1});
+  fs.writeFileSync(f.file,decision+' уточнено');
+  assert.equal(state().status,'pending');
+  fs.appendFileSync(f.store.skillFile(id),'изменено');
+  assert.equal(state().status,'review');
+  fs.writeFileSync(f.file,decision+' token=synthetic-value');
+  assert.deepEqual(state(),{status:'review'});
+});
 test('opt-in, idempotent revisions, additive keys, history and manual protection',t=>{
   const f=fixture(t),id='harbor-notes-demo';
   for(const name of ['demo','project-continuity'])f.add(name);
@@ -138,6 +189,29 @@ test('automatic mesh has reciprocal consent, excludes unrelated destinations and
   edit(a.store,c=>{c.auto=false;});
   await assert.rejects(link.commit(peek));
   assert.deepEqual(group(a.store).store.config().peers,['two','three']);
+});
+test('an offline source at minute zero, automatic catch-up at minute 15, and no duplicate at minute 30',async t=>{
+  const a=fixture(t),b=fixture(t,'two'),calls=[];
+  a.enable(['two']);b.enable(['one']);
+  b.add('demo');
+  let time=Date.now(),online=false;
+  const link=connect({two:b},calls);
+  const run=()=>cycle(a.store,{roots:[a.root],now:()=>time,transport:(peer,msg)=>{
+    if(!online)throw Error('offline');
+    return link(peer,msg);
+  }});
+  assert.equal((await run()).status.failures.length,1);
+  time+=15*60*1000-1;online=true;
+  assert.equal(await run(),undefined);assert.equal(calls.length,0);
+  time++;
+  const [first,other]=await Promise.all([run(),run()]);
+  assert.equal(first.status.applied,1);assert.equal(other,undefined);
+  assert.equal(a.store.current('demo').status,'clean');
+  assert.deepEqual(a.projects.selected(a.cwd).map(s=>s.name),['demo']);
+  time+=15*60*1000;
+  const last=await run();
+  assert.equal(last.status.applied,0);
+  assert.deepEqual(last.status.failures,[]);assert.deepEqual(last.status.conflicts,[]);
 });
 test('only one window runs, an expired lease recovers, pending edits block import',async t=>{
   const a=fixture(t),b=fixture(t,'two');

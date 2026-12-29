@@ -21,6 +21,7 @@ function date(iso){
   return new Date(iso).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'});
 }
 const messages={edited:'Локальный файл изменён. Сохраните версию перед обменом.',missing:'Файл отсутствует. Проверьте копию в истории.',invalid:'Ошибка чтения записи. Проверьте файл и его путь.',external:'Имя занято другим навыком.',fork:'Версии разошлись. Сравните изменения и сохраните итоговый текст на этом ПК.'};
+messages.resources='У однофайлового навыка появились дополнительные файлы. Обмен остановлен до проверки их состава.';
 function needs(r){return r.conflict||r.dirty||r.different.length||data.changes.some(c=>c.id===r.id);}
 function renderMachines(){
   get('machines').replaceChildren();
@@ -146,6 +147,13 @@ function projectCard(row){
     b.disabled=!!(data.automation.updating||data.automation.checking||!info||info.error||info.dirty||info.busy||info.ahead||info.branch!=='main'||info.upstream!=='origin/main');
     actions.append(b);
   }else{
+    if(row.decisions){
+      const {status,count}=row.decisions;
+      const captions={missing:'Файл контекста не найден',empty:'В контексте пока нет решений',pending:'Ожидают записи в навык',
+        saved:'Решения в навыке',review:'Проверьте решения и привязку'};
+      bar.append(el('span',status==='saved'?'accent':status==='review'||status==='missing'?'warn':'hint',
+        captions[status]+(count?' · '+count:'')));
+    }
     const label=row.muted?'Только общий':row.ambiguous?'Несколько вариантов':row.manual?'Выбрано вручную':
       row.skills.length?'Подобрано':'Без привязки';
     top.append(el('small',row.ambiguous||!row.skills.length?'warn':'hint',label));
@@ -166,7 +174,7 @@ function projectCard(row){
 }
 function tools(){
   const a=data.automation;
-  const tabs={library:'Библиотека',projects:'Проекты',copies:'DevSync',auto:'Автоматизация'};
+  const tabs={library:'Библиотека',projects:'Проекты',copies:'DevSync',auto:'Автоматизация',catalog:'Каталог OpenAI'};
   if(!a)return;
   const current=Object.hasOwn(tabs,state.section)?state.section:'library';
   const nav=get('sections');nav.replaceChildren();
@@ -183,7 +191,33 @@ function tools(){
   if(current==='library')return;
   const list=get('cards'),actions=get('actions'),hint=get('hint'),title=get('toolTitle');
   list.replaceChildren();actions.replaceChildren();
+  list.classList.toggle('directory',current==='catalog');
   get('filter').hidden=current==='auto';
+  get('filter').placeholder=current==='catalog'?'Поиск по названию или категории':'Поиск по папке и навыку';
+  get('filter').setAttribute('aria-label',get('filter').placeholder);
+  if(current==='catalog'){
+    const c=a.catalog||{items:[]};
+    const q=get('filter').value.toLowerCase().trim();
+    const matches=c.items.filter(p=>(p.name+' '+p.category+' '+p.name.replaceAll('-',' ')).toLowerCase().includes(q));
+    title.textContent='Плагины OpenAI'+(c.at?' · '+matches.length+' / '+c.items.length:'');
+    actions.append(button(c.busy?'Проверяю…':c.at?'Обновить список':'Получить список',()=>send('catalogRead'),'primary'));
+    actions.lastChild.disabled=!!c.busy;
+    get('filter').hidden=!c.at;
+    hint.textContent=(c.at?'Получено '+date(c.at)+'. Поиск выполняется на этом ПК. ':
+      'Кнопка загружает с GitHub названия и категории плагинов. ')+
+      'В списке только папки openai/plugins. Просмотр исходников ничего не устанавливает.';
+    if(c.error)list.append(el('p','warn','Не удалось получить каталог. '+(c.at?'Сохранён последний список этого окна. ':'')+'Попробуйте ещё раз.'));
+    if(c.at&&!matches.length)list.append(el('div','empty','Нет совпадений'));
+    for(const entry of matches){
+      const row=el('section','project plugin');
+      const link=button('GitHub ↗',()=>send('catalogOpen',{name:entry.name}));
+      link.title='Открыть '+entry.name+' на GitHub';
+      link.setAttribute('aria-label',link.title);
+      row.append(el('strong','',entry.name),el('small','hint',entry.category),link);
+      list.append(row);
+    }
+    return;
+  }
   if(current==='auto'){
     const s=a.status;
     title.textContent='Обмен и подбор';
@@ -203,8 +237,11 @@ function tools(){
     card('Учёт локальных навыков '+(a.adopt?'включён':'выключен'),
       'Harbor проверяет пользовательские папки .agents/skills и .codex/skills. Новые навыки и их правки сохраняются с историей. При конфликте или неподдерживаемом файле проверьте предупреждение над списком.',
       [button(a.adopt?'Приостановить учёт':'Подключить навыки',()=>send('adopt'))]);
-    card('Папки со сбором решений · '+a.projects.filter(x=>x.learn).length,
-      'Включите сбор для доверенной папки в «Проектах». В PROJECT_CONTEXT.md под заголовком ## Решения для Harbor добавляйте строки вида «- ключ | решение | причина | проверка». Ключ пишите латиницей с дефисами. Без секретов, команд и личных данных. Новый текст с прежним ключом обновляет навык. Отключение сбора сохраняет историю.');
+    const enabled=a.projects.filter(x=>x.learn);
+    const total=status=>enabled.filter(r=>r.decisions?.status===status).length;
+    card('Папки со сбором решений · '+enabled.length,
+      'Сохранены в навыках · '+total('saved')+'   /   Ожидают записи · '+total('pending')+'   /   Без решений · '+total('empty')+
+      '   /   Нужна проверка · '+(total('missing')+total('review'))+'. Подробности есть в «Проектах». В PROJECT_CONTEXT.md под заголовком ## Решения для Harbor добавляйте строки вида «- ключ | решение | причина | проверка». Используйте латиницу с дефисами для ключа. Не включайте команды и личные данные.');
     return;
   }
   const copy=current==='copies';

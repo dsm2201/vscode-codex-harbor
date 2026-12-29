@@ -173,6 +173,18 @@ function createStore(home = os.homedir()) {
     const item = validate(JSON.parse(raw));
     check(item.id === id&&!item.files, 'Имя файла не совпало');
     const text = read(file);
+    if(text!==null){
+      const base=path.dirname(file);
+      // Older records cannot represent a subsequently added policy or assets.
+      // A partial copy would lose invocation restrictions on the other PC.
+      for(const folder of ['agents','scripts','assets','references']){
+        const child=path.join(base,folder);
+        if(!exists(child))continue;
+        if(id==='share-codex-skills'&&folder==='references'&&regular(child,true)&&
+           fs.readdirSync(child).every(n=>n==='catalog.md'))continue;
+        return {item,status:'resources',text};
+      }
+    }
     return {item,status:text === null ? 'missing' : text.replace(/\r\n/g,'\n') === render(item) ? 'clean':'edited',text};
   }
   function snapshot() {

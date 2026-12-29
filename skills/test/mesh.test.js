@@ -85,6 +85,51 @@ test('independent edits after preview fail the revision check and are preserved'
   assert.equal(result.failures.length,1);
   assert.deepEqual(b.current('alpha').item,after);
 });
+test('outgoing changes are checked again after the preview, including remote sources and new policies',async t=>{
+  const a=make(t,'one',['two','three']),b=make(t,'two'),c=make(t,'three');
+  const wire=transport({two:b,three:c});
+  initial(a,'alpha');initial(b,'beta');initial(a,'gamma');
+  const p=await inspect(a,wire);
+  change(b,'new','beta');
+  const agents=path.join(a.root,'alpha','agents');fs.mkdirSync(agents);
+  fs.writeFileSync(path.join(agents,'openai.yaml'),'policy:\n  allow_implicit_invocation: false\n');
+  const result=await commit(a,p,wire);
+  assert.equal(result.failures.length,2);
+  assert.deepEqual(result.applied.sort(),['three/gamma','two/gamma']);
+  assert.equal(b.current('alpha').status,'absent');
+  assert.equal(c.current('alpha').status,'absent');
+  assert.equal(c.current('beta').status,'absent');
+  assert.equal(a.current('beta').status,'absent');
+  const next=await sync(a,wire);
+  assert.deepEqual(next.applied.sort(),['one/beta','three/beta']);
+  assert.match(c.current('beta').item.body,/new/);
+  assert.equal(next.conflicts[0].id,'alpha');
+});
+test('a concurrent successful exchange of the exact reviewed revision is a no-op',async t=>{
+  const a=make(t,'one',['two']),b=make(t,'two'),wire=transport({two:b});
+  initial(a);await sync(a,wire);
+  change(a,'reviewed');
+  const p=await inspect(a,wire);
+  assert.deepEqual((await sync(a,wire)).applied,['two/alpha']);
+  const result=await commit(a,p,async(peer,msg)=>{
+    assert.notEqual(msg.method,'apply');
+    return wire(peer,msg);
+  });
+  assert.deepEqual(result.failures,[]);assert.deepEqual(result.applied,[]);
+});
+test('a lost SSH acknowledgement reconciles on the next read without replaying the write',async t=>{
+  const a=make(t,'one',['two']),b=make(t,'two'),send=transport({two:b});
+  const first=initial(a);let writes=0;
+  const drop=async(peer,msg)=>{
+    const result=await send(peer,msg);
+    if(msg.method==='apply'){writes++;throw Error('connection closed');}
+    return result;
+  };
+  assert.equal((await sync(a,drop)).failures.length,1);
+  assert.deepEqual(b.current('alpha').item,first);
+  const next=await sync(a,drop);
+  assert.deepEqual(next.applied,[]);assert.deepEqual(next.failures,[]);assert.equal(writes,1);
+});
 test('edited Markdown blocks sync, including secret-looking content, until recorded',async t=>{
   const a=make(t,'one',['two']),b=make(t,'two'),wire=transport({two:b});
   initial(a);await sync(a,wire);

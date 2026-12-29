@@ -22,7 +22,22 @@ async function waitFor(read, predicate = Boolean) {
 }
 async function fixture(t, extraEnv = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "codex-regression-"));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  // The launcher's heartbeat writes data/runtime until the child exits.
+  // Close every test window before removing the shared temporary directory.
+  const windows = [];
+  t.after(async () => {
+    await Promise.all(windows.map(async child => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const closed = new Promise(resolve => child.once("close", resolve));
+      const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
+      try {
+        child.stdin.end();
+        await closed;
+      } finally { clearTimeout(timer); }
+    }));
+    assert.ok(path.dirname(root) === path.resolve(os.tmpdir()) && path.basename(root).startsWith("codex-regression-"));
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
+  });
   const data = path.join(root, "data");
   const shared = path.join(root, "shared");
   const bin = path.join(root, "bin");
@@ -90,18 +105,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
       TEST_ROOT: root, ...extraEnv };
     const state = runtimeDataDir(data, env);
     const child = spawn(process.execPath, [launcher, ...args], { env, stdio: ["pipe", "pipe", "pipe"] });
+    windows.push(child);
     const messages = [], errors = [];
     const rl = createInterface({ input: child.stdout });
     rl.on("line", (line) => messages.push(JSON.parse(line)));
     child.stderr.on("data", (chunk) => errors.push(chunk.toString()));
-    t.after(async () => {
-      child.stdin.end();
-      if (child.exitCode !== null || child.signalCode !== null) return;
-      await new Promise((resolve) => {
-        const timer = setTimeout(() => { child.kill("SIGKILL"); resolve(); }, 2000);
-        child.once("exit", () => { clearTimeout(timer); resolve(); });
-      });
-    });
     const send = (m) => child.stdin.write(JSON.stringify(m) + "\n");
     const response = (id) => waitFor(() => messages.find((m) => m.id === id));
     if (args.includes("app-server")) {
