@@ -1,6 +1,6 @@
 "use strict";
 // Launch a throwaway VS Code instance. Supply an older VSIX built by you and the signed candidate.
-// Only the two GitHub downloads and release metadata are replaced by local files.
+// Default to local release fixtures. Pass --public after the older VSIX to check real GitHub downloads.
 const fs=require("node:fs"),path=require("node:path"),os=require("node:os");
 const {spawnSync,spawn}=require("node:child_process");
 const assert=require("node:assert/strict");
@@ -30,7 +30,8 @@ function testExtension(opts){
     const vs=require("vscode"),fs=require("fs");
     exports.activate=async function(ctx){
         try{
-            const release=require(opts.lib+"/releases");
+            const lib=opts.publicBuild?vs.extensions.getExtension("dsm2201.codex-handoff").extensionPath+"/lib":opts.lib;
+            const release=require(lib+"/releases");
             const get=async url=>{
                 const name="codex-handoff-"+opts.version+".vsix";
                 if(url.endsWith("/latest"))return Buffer.from(JSON.stringify({
@@ -41,18 +42,21 @@ function testExtension(opts){
                 return fs.readFileSync(opts.candidate+(url.endsWith(".sig")?".sig":""));
             };
             const service={latest:v=>release.latest(v,get),installRelease:(a,b,c)=>release.installRelease(a,b,c,get)};
-            const updates=require(opts.lib+"/updates").createUpdates(vs,ctx,()=>{},()=>"en",service);
-            await updates.action({action:"updateAuto",enabled:true});
+            const updates=require(lib+"/updates").createUpdates(vs,ctx,()=>{},()=>"en",opts.publicBuild?undefined:service);
+            await updates.action({action:"checkRelease"});
+            const available=updates.model();
+            if(available.code!=="available"||available.target!==opts.version||available.auto||opts.publicBuild&&!available.notes)throw Error("Expected a reviewed update: "+available.code);
+            await updates.action({action:"installRelease"});
             fs.writeFileSync(opts.report,JSON.stringify(updates.model()));
         }catch(e){fs.writeFileSync(opts.report,JSON.stringify({error:e.message}));}
     };
 }
-fs.writeFileSync(path.join(fixture,"test.js"),"("+testExtension.toString()+")("+JSON.stringify({lib:path.resolve(__dirname,"../lib"),candidate,version,report})+");");
+fs.writeFileSync(path.join(fixture,"test.js"),"("+testExtension.toString()+")("+JSON.stringify({lib:path.resolve(__dirname,"../lib"),candidate,version,report,publicBuild:process.argv.includes("--public")})+");");
 console.log("root="+root,"from",previous,"to",version);
 const cli=spawn(editor,[...flags,"--new-window","--skip-welcome","--skip-release-notes","--disable-updates","--extensionDevelopmentPath="+fixture],{env,windowsHide:true,stdio:"ignore"});
 let elapsed=0;
 const poll=setInterval(()=>{
-    if(!fs.existsSync(report)&&++elapsed<55)return;
+    if(!fs.existsSync(report)&&++elapsed<115)return;
     clearInterval(poll);
     const status=fs.existsSync(report)?JSON.parse(fs.readFileSync(report)):{error:"timed out"};
     console.log("Update result",status,"installed",current());

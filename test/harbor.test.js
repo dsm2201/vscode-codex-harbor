@@ -53,6 +53,7 @@ test("module contexts use extension assets and preserve legacy workspace and pro
 test("one editor, no legacy module duplication, closed documents cannot send actions",async t=>{
     const ctx=await scenario(t);
     let count=0,received=0,receive,close,disposed=0;
+    const buttons=new Map();
     class EventEmitter{
         listeners=new Set();
         event=fn=>{this.listeners.add(fn);return {dispose:()=>this.listeners.delete(fn)};};
@@ -64,13 +65,16 @@ test("one editor, no legacy module duplication, closed documents cannot send act
         extensions:{getExtension:()=>({})},commands:{registerCommand:()=>empty,executeCommand:()=>assert.fail("Unexpected command")},
         workspace:{isTrusted:true,getConfiguration:()=>({get:(k,v)=>v}),onDidChangeConfiguration:()=>empty},
         Uri:{joinPath:(u,...p)=>({fsPath:path.join(u.fsPath,...p)})},
-        window:{createStatusBarItem:()=>({show(){},...empty}),createWebviewPanel:()=>{
+        window:{createStatusBarItem:(id,alignment,priority)=>{const b={priority,show(){},...empty};buttons.set(id,b);return b;},createWebviewPanel:()=>{
             count++;
             return {visible:true,webview:{onDidReceiveMessage:f=>receive=f,postMessage:()=>Promise.resolve(true)},
                 reveal(){},dispose:()=>close(),onDidDispose:f=>close=f};
         }}};
     const hub=createHarbor(vs,ctx);
     await hub.start();
+    const update=buttons.get("codexHarbor.updates");
+    assert.equal(update.command,"codexHarbor.updates");
+    assert.ok(update.priority>12.96&&update.priority<12.98,"update is between PC state and mobile, ahead of long labels");
     await hub.show("home");
     const a=hub.page("profiles");
     a.onDidDispose(()=>disposed++);
