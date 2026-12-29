@@ -90,7 +90,7 @@ async function release(){
             git("merge-base","--is-ancestor",draft.target_commitish,commit);
             const changes=git("diff","--name-only",draft.target_commitish,commit).split("\n");
             assert.ok(changes.every(f=>["scripts/release.js","test/releaseDraft.test.js"].includes(f)),"Package inputs changed. A new draft is required.");
-            draft=await request("PATCH","/releases/"+draft.id,{target_commitish:commit,draft:true});
+            draft=await request("PATCH","/releases/"+draft.id,{tag_name:tag,target_commitish:commit,draft:true});
         }
     }
     if(!draft)draft=await request("POST","/releases",{tag_name:tag,target_commitish:commit,name:"Codex Harbor "+version,body:notes,draft:true,prerelease:false});
@@ -105,7 +105,7 @@ async function release(){
     assert.equal(staged.assets.length,2);
     assert.equal(staged.body.replaceAll("\r\n","\n"),notes.replaceAll("\r\n","\n"));
     checkDraft(staged,bytes,sig);
-    const published=await request("PATCH",route,{draft:false,make_latest:"true"});
+    const published=await request("PATCH",route,{tag_name:tag,target_commitish:commit,draft:false,make_latest:"true"});
     assert.equal(published.draft,false);
     console.log("Published",published.html_url);
     await verifyPublic(bytes);
