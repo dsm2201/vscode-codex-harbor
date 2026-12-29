@@ -3,7 +3,7 @@ const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),os=require("node:os");
 const {Owner,location,claim,existing}=require("../lib/deskHost");
-const {Runtime}=require("../lib/deskRuntime");
+const {Runtime,readLostPage}=require("../lib/deskRuntime");
 const {resolveCodex,cliPath}=require("../lib/codexInstall");
 const {runtimeReport,runtimeIssues}=require("../lib/diagnose");
 const {stage,refreshLauncher}=require("../lib/setup");
@@ -39,6 +39,35 @@ test("lost pages cannot pin an idle owner, but other clients and mutations survi
     assert.ok(o.busy);
     o.fromCodex({id:sent[3].id,result:{}});
     assert.equal(o.busy,false);
+});
+test("legacy history recovery is read-only and requires stable, matching persisted idle data",async()=>{
+    const meta={id:"chat",path:"disk",cwd:"project",updatedAt:123,status:{type:"idle"}};
+    const params={threadId:"chat",turnId:"t",cursor:"opaque",limit:100};
+    const page={data:[{text:"line\u2028break"}],nextCursor:"next"};
+    let trace=[],count=0,stopped=0,probe=meta;
+    const options={params,method:"thread/items/list",current:()=>true,live:async()=>meta,
+        open:()=>{count++;return {send:m=>trace.push(m.method),stop:()=>stopped++,
+            call:async(method,p)=>{
+                trace.push(method);
+                if(method==="thread/read")return {thread:probe};
+                if(method==="thread/items/list")assert.equal(p,params);
+                return page;
+            }};}};
+    for(const method of ["thread/resume","turn/start","thread/archive","thread/queue/add","command/exec"])
+        assert.equal(await readLostPage({...options,method}),undefined);
+    for(const extra of [{ephemeral:true},{id:"other"},{path:null},{status:{type:"active"}}])
+        assert.equal(await readLostPage({...options,live:async()=>({...meta,...extra})}),undefined);
+    assert.equal(count,0);
+    assert.deepEqual(await readLostPage(options),page);
+    assert.deepEqual(trace,["initialize","initialized","thread/read","thread/items/list"]);
+    for(const mismatch of [{id:"other"},{path:"other"},{updatedAt:124},{cwd:"other"}]){
+        trace=[];probe={...meta,...mismatch};
+        assert.equal(await readLostPage(options),undefined);
+        assert.ok(!trace.includes("thread/items/list"));
+    }
+    probe=meta;let calls=0;
+    assert.equal(await readLostPage({...options,live:async()=>calls++?{...meta,updatedAt:456}:meta}),undefined);
+    assert.equal(count,stopped);
 });
 function fixture(t){
     const dir=temp(t),first=install(dir,1);

@@ -23,7 +23,7 @@ function harness(t,auto=false){
     fs.writeFileSync(path.join(runtime,"transport.js"),[
         'const {spawn}=require("node:child_process");',
         'const start=label=>Object.assign(spawn(process.execPath,[require("node:path").join(__dirname,"fake.js"),label],{windowsHide:true}),{durable:label==="Рабочий"});',
-        'exports.localProcess=()=>start("local");exports.remoteProcess=p=>start(p.name);'
+        'exports.localProcess=()=>Object.assign(start("local"),{recoverPage:async({params,current})=>current()?{label:"recovered",params}:null});exports.remoteProcess=p=>start(p.name);'
     ].join("\n"));
     if(auto==="legacy"){
         const router=path.join(runtime,"router.js");
@@ -52,6 +52,7 @@ function harness(t,auto=false){
         '}',
         'if(label==="Рабочий"&&method&&fs.existsSync(flag("lose-"+method.replaceAll("/","-")))){',
         ' const file=flag("lose-"+method.replaceAll("/","-"));fs.unlinkSync(file);fs.appendFileSync(flag("drops"),method+" ");process.exit(1);}',
+        'if(method==="thread/items/list"&&p.cursor==="lost-page")return setTimeout(()=>tell({id,result:{label:"late"}}),3200);',
         'if(method==="thread/turns/list"||method==="thread/items/list")return tell({id,result:{label,params:p,nextCursor:"older",data:[]}});',
         'if(method==="thread/resume"&&p.initialTurnsPage)return tell({id,result:{thread:{id:p.threadId,cwd:label},initialTurnsPage:{data:[],nextCursor:"older"},params:p}});',
         'if(!method&&id===0)return tell({method:"serverRequest/resolved",params:{threadId:question,requestId:id}});',
@@ -95,6 +96,14 @@ function harness(t,auto=false){
     }
     return {send,next,rpc,runtime};
 }
+test("a legacy reader may recover one lost local page, late original reply is ignored",{timeout:12000},async t=>{
+    const {rpc}=harness(t);
+    await rpc("initialize",{clientInfo:{name:"history",version:"1"}});
+    const params={threadId:"chat",cursor:"lost-page"};
+    assert.deepEqual(await rpc("thread/items/list",params),{label:"recovered",params});
+    await new Promise(resolve=>setTimeout(resolve,1100));
+    assert.equal((await rpc("thread/items/list",{threadId:"chat"})).label,"local");
+});
 test("local history: preserve Unicode separators in JSON between readline clients",{timeout:9000},async t=>{
     const {rpc}=harness(t);
     await rpc("initialize",{clientInfo:{name:"history",version:"1"}});

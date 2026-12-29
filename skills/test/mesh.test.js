@@ -151,7 +151,10 @@ test('configuration change after preview aborts writes',async t=>{
 });
 
 function largeChange(id) {
-  const body='Проверка кириллицы 📝 '+require('node:crypto').randomBytes(21000).toString('base64');
+  // Keep the high-entropy payload reproducible. Random base64 occasionally
+  // spells a credential prefix and correctly trips the real secret filter.
+  const blocks=Array.from({length:657},(_,i)=>require('node:crypto').createHash('sha256').update(id+'/'+i).digest());
+  const body='Проверка кириллицы 📝 '+Buffer.concat(blocks,21000).toString('base64');
   return {item:evolve({...draft(id),body},'one','Снимок'),expected:null};
 }
 function isolatedWorker(home,after) {
