@@ -4,7 +4,7 @@ const fs=require("node:fs"),path=require("node:path"),{execFileSync}=require("no
 const assert=require("node:assert/strict"),{createHash}=require("node:crypto");
 const {base,run}=require("../lib/snapshots");
 const {pace,response}=require("../lib/githubPace");
-const {verify,links,latest,installRelease}=require("../lib/releases");
+const {verify,links,latest,installRelease,newer}=require("../lib/releases");
 const {version,publisher,name}=require("../package.json");
 const root=path.resolve(__dirname,".."),tag="v"+version,repository="dsm2201/vscode-codex-harbor";
 const dir=path.join(root,"release"),file="codex-handoff-"+version+".vsix";
@@ -59,7 +59,18 @@ function checkDraft(staged,bytes,sig){
         assert.equal(asset.state,"uploaded");assert.equal(asset.size,content.length);assert.equal(asset.digest,hash(content));
     }
 }
-module.exports={checkDraft};
+// The public latest endpoint can cache the previous release for a minute.
+async function publicVersion(query=latest,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
+    for(let i=0;;i++){
+        let candidate;
+        try{candidate=await query("0.0.0");}
+        catch(e){if(e.reason!=="missing"||i>=4)throw e;}
+        if(candidate?.version===version)return candidate;
+        if(i>=4||(candidate&&newer(candidate.version,version)))throw Error("Check the latest public tag before retrying verification.");
+        await wait([5000,10000,20000,30000][i]);
+    }
+}
+module.exports={checkDraft,publicVersion};
 async function release(){
     const resume=process.argv[2]==="--resume";
     const commit=clean();
@@ -114,8 +125,7 @@ async function release(){
     await verifyPublic(bytes);
 }
 async function verifyPublic(bytes=fs.readFileSync(path.join(dir,file))){
-    const candidate=await latest("0.0.0");
-    assert.equal(candidate?.version,version);
+    const candidate=await publicVersion();
     await installRelease(candidate,dir,async temp=>{
         assert.equal(hash(fs.readFileSync(temp)),hash(bytes));
         console.log("Verified public download and signature",hash(bytes));

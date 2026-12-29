@@ -34,3 +34,18 @@ test("reject draft URL substitution, mixed folders, extra assets and different p
     assert.throws(()=>checkDraft(extra,bytes,sig));
     assert.throws(()=>checkDraft(fixture(tag),Buffer.alloc(bytes.length),sig));
 });
+
+test("post-publication verification waits only for stale or missing public metadata",async()=>{
+    const {publicVersion}=require("../scripts/release");
+    const waits=[];
+    let calls=0;
+    const query=async()=>{
+        calls++;
+        if(calls===1)throw Object.assign(Error(),{reason:"missing"});
+        return {version:calls===2?"0.0.1":version};
+    };
+    assert.deepEqual(await publicVersion(query,n=>waits.push(n)),{version});
+    assert.deepEqual(waits,[5000,10000]);
+    await assert.rejects(publicVersion(async()=>{throw Object.assign(Error("invalid"),{reason:"invalid"});},()=>assert.fail()),/invalid/);
+    await assert.rejects(publicVersion(async()=>({version:"999999.0.0"}),()=>assert.fail()),/latest public tag/);
+});
