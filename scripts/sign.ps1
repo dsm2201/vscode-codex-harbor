@@ -42,7 +42,8 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $stream = [IO.File]::OpenRead($path)
     try {
-        $digest = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash.ToLowerInvariant()
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {$digest = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace("-", "").ToLowerInvariant()} finally {$sha.Dispose()}
         $stream.Position = 0
         $zip = [IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Read,$true)
         try {

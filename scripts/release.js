@@ -48,7 +48,7 @@ async function release(){
     if(!process.env.npm_execpath)throw Error("Use npm run release");
     for(const args of [["run","build"],["test"]])exec(process.execPath,[process.env.npm_execpath,...args]);
     exec(process.execPath,["scripts/audit.js"]);
-    exec("powershell.exe",["-NoProfile","-NonInteractive","-File",path.join(root,"scripts/sign.ps1")]);
+    exec(path.join(process.env.SystemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe"),["-NoProfile","-NonInteractive","-File",path.join(root,"scripts/sign.ps1")]);
     const bytes=fs.readFileSync(path.join(dir,file)),sig=fs.readFileSync(path.join(dir,file+".sig"));
     const digest=checkVersion(bytes,sig);
     const info=await request("GET","");
