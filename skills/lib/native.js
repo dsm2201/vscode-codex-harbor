@@ -162,5 +162,5 @@ module.exports=function nativePackages({check,slug,digest,detectSecret}){
       if(done&&moved)clean(old,expected);
     }
   }
-  return {scan,validate,fields,install,preview,location};
+  return {scan,validate,fields,install,preview,location,allowed};
 };

@@ -333,7 +333,7 @@ function createStore(home = os.homedir()) {
   }
   // Overrides are machine-local. Never include these in a mesh snapshot.
   const localFile=key=>{
-    check(['harbor','harbor-status'].includes(key),'Неверный файл');
+    check(['harbor','harbor-status','catalog-policy','catalog-cache','catalog-check'].includes(key),'Неверный файл');
     return path.join(state,key+'.json');
   };
   function local(key){

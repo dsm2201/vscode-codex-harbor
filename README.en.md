@@ -51,7 +51,11 @@ Projects shows how many saved decisions are reflected in the skill and which fol
 
 ### OpenAI catalog
 
-Request the [OpenAI plugin directory](https://github.com/openai/plugins/blob/main/.agents/plugins/marketplace.json) from the Skills panel. Harbor lists Codex entries hosted directly in that repository. Search runs locally and the list stays in memory. The GitHub button opens the source for review. Browsing does not install plugins or add skills to SCS. Review permissions, scripts and licenses before installation. If you separately install a user skill into a watched folder, discovery and sync settings may apply.
+**Skills → OpenAI catalog** lists individual skills from [openai/plugins](https://github.com/openai/plugins). Harbor matches project markers and dependency names locally for opted-in projects with suggestions enabled. It excludes DevSync copies and ambiguous bindings. Project names, search terms and code stay on the PC. Catalog requests use public GitHub endpoints without credentials. Reviewing or updating a skill requests its upstream path.
+
+Background checks default to on for trusted windows with both discovery and automatic sync enabled. The first check starts about 25 seconds after activation, then runs daily with a 30-minute retry after failure. The previous directory remains available offline. Pause background checks to suspend automatic updates on this PC.
+
+Review the files, license, instructions and dependencies before approving. Choose a single version or allow subsequent text changes without another prompt. Skills can influence Codex actions. Harbor checks the pinned files, repository ancestry, local revision, membership, file list and invocation policy. It keeps existing files if the upstream skill disappears. The original PC owns the subscription and needs an active trusted window. SCS distributes approved revisions to the confirmed group and catches up after reconnection. Stop automatic updates for a skill in the library view. Only supported text packages are eligible. Plugin accounts, MCP connections and commands require separate setup.
 
 ### Local skill discovery
 

@@ -26,7 +26,20 @@ function activate(context) {
   const virtual=new Map();
   let panel, recent, data, busy=false, activeId, disposed=false;
   const dirty=file=>workspace.textDocuments.some(d=>d.isDirty&&same(d.uri.fsPath,file));
-  const control=require('./lib/control').controls(vscode,store);
+  let showCatalog=false;
+  const control=require('./lib/control').controls(vscode,store,{
+    dirty,alive:()=>!disposed,
+    changed:()=>{
+      recent=undefined;
+      updateProjects();
+      if(prefs.settings(store).auto)void tick(true).catch(()=>console.warn('Harbor · проверьте обмен навыками'));
+    },
+    notify:message=>{
+      void window.showInformationMessage(message,'Открыть каталог').then(answer=>{
+        if(answer&&!disposed&&workspace.isTrusted){showCatalog=true;open();}
+      });
+    }
+  });
   function report(map){
     const cfg=prefs.settings(store),last=store.local('harbor-status');
     const attention=(recent?.conflicts||last?.conflicts||[]).length+(last?.issues?.length||0)+
@@ -55,7 +68,10 @@ function activate(context) {
     const previous=automation.status;
     data=view(group(store,false,undefined,dirty).store,recent||{conflicts:previous?.conflicts,failures:previous?.failures});
     data.automation=automation;
-    if(panel)panel.webview.postMessage({type:'state',data,select:id});
+    if(panel){
+      panel.webview.postMessage({type:'state',data,select:id,catalog:showCatalog});
+      showCatalog=false;
+    }
   }
   async function tick(force=false){
     if(busy||disposed||!workspace.isTrusted)return;
@@ -85,7 +101,7 @@ function activate(context) {
     activeId=typeof id==='string'?id:undefined;
     if(!panel){
       panel=context.harbor.page('skills');
-      panel.onDidDispose(()=>{panel=undefined;});
+      panel.onDidDispose(()=>{panel=undefined;control.directory.close();});
       panel.webview.onDidReceiveMessage(guard(async msg=>{
         if(msg.type==='ready'){refresh(activeId);if(device)panel.webview.postMessage({type:'machine',device});return;}
         if(msg.type==='inspect')return scan(false);
@@ -94,7 +110,7 @@ function activate(context) {
         if(msg.type==='create')return create();
         if(msg.type==='reload'){refresh();return;}
         if(msg.type==='run')return tick(true);
-        if(msg.type==='catalogRead'||msg.type==='catalogOpen')return control.handle(msg,()=>refresh());
+        if(msg.type?.startsWith('catalog'))return control.handle(msg,()=>refresh());
         if(['adopt','autoGroup','interval','suggest','gitList','gitCompare','pin','mute','learn','preview','gitDoc','gitOpen','gitUpdate'].includes(msg.type)){
           if(!msg.type.startsWith('git')&&msg.type!=='preview')check(!busy,'Идёт обмен');
           await control.handle(msg,()=>{
@@ -285,7 +301,11 @@ function activate(context) {
   updateProjects();
   const background=()=>tick().catch(()=>console.warn('Harbor · проверьте автоматизацию навыков'));
   const startup=setTimeout(background,12000),period=setInterval(background,60000);
-  startup.unref?.();period.unref?.();
-  keep({dispose(){disposed=true;clearTimeout(delay);clearTimeout(startup);clearInterval(period);}});
+  const catalog=()=>control.directory.scan(false,()=>{if(panel)refresh();})
+    .catch(()=>console.warn('Harbor · проверьте каталог навыков'));
+  const firstCatalog=setTimeout(catalog,25000),catalogPeriod=setInterval(catalog,300000);
+  for(const timer of [startup,period,firstCatalog,catalogPeriod])timer.unref?.();
+  keep({dispose(){disposed=true;clearTimeout(delay);clearTimeout(startup);clearInterval(period);
+    clearTimeout(firstCatalog);clearInterval(catalogPeriod);control.directory.close();}});
 }
 module.exports={activate,html};

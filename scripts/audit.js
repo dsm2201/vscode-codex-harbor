@@ -20,6 +20,7 @@ for(const file of ["readme.md","changelog.md","THIRD_PARTY.md","assets/harbor.pn
     "lib/rpcLines.js","profiles/bin/rpc-lines.js","profiles/bin/atomic-json.js",
     "lib/skillRoutes.js","skills/lib/knowledge.js","skills/lib/automation.js","skills/lib/preferences.js","skills/lib/projectSkills.js",
     "skills/lib/discovery.js","skills/lib/native.js","skills/lib/catalog.js",
+    "skills/lib/feed.js","skills/lib/recommend.js","skills/lib/subscriptions.js",
     "skills/lib/control.js","skills/lib/devSync.js","skills/lib/compare.js","skills/lib/mesh.js","skills/lib/store.js","skills/ui/style.css","skills/ui/index.html",
     "lib/moveHost.js","lib/moveHistory.js","lib/moveFiles.js","lib/moveCoordinator.js","lib/remoteWorkspace.js","lib/taskBoard.js","ui/tasks.js","ui/tasks.css","ui/tasks.html",
     "lib/deskHome.js","lib/compaction.js","lib/threadHistory.js","lib/versionReader.js","lib/sessionUsage.js","ui/desk.home.js","ui/desk.home.css","ui/desk.home.html","assets/WindowDock.exe",

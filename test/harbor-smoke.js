@@ -4,7 +4,9 @@ const fs=require("node:fs"),path=require("node:path"),{spawn,execFileSync}=requi
 // This test uses a stub Codex extension. Do not publish the captures from device diagnostics.
 const editor=path.join(process.env.LOCALAPPDATA,"Programs","Microsoft VS Code","Code.exe");
 const chats=process.argv.includes("--chats");
-const skills=!chats&&process.argv.includes("--skills");
+// Explicit opt-in for the public network smoke. No skill is approved.
+const catalog=!chats&&process.argv.includes("--catalog");
+const skills=!chats&&(catalog||process.argv.includes("--skills"));
 const root=fs.mkdtempSync(path.join(os.tmpdir(),"harbor-ui-")),dir=path.join(root,"test"),report=path.join(root,"report"),done=path.join(root,"done");
 const user=path.join(root,"data"),extensions=path.join(root,"extensions"),unpack=path.join(extensions,"package");
 const env={...process.env,HOME:root,USERPROFILE:root,APPDATA:root,LOCALAPPDATA:root};
@@ -20,13 +22,20 @@ if(skills){
     const store=require("../skills/lib/store").createStore(root);
     store.configure("example",[]);
     require("../skills/lib/preferences").edit(store,c=>{c.adopt=true;});
+    if(catalog){
+        const demo=path.join(root,"it","Demo");
+        fs.mkdirSync(demo,{recursive:true});
+        fs.writeFileSync(path.join(demo,"index.html"),"<title>QA</title>");
+        require("../skills/lib/preferences").pin(store,demo,{learn:true});
+        require("../skills/lib/subscriptions").edit(store,p=>{p.enabled=true;});
+    }
     fs.mkdirSync(store.fallback,{recursive:true});
     const sample=path.join(store.root,"sample");
     fs.mkdirSync(path.join(sample,"agents"),{recursive:true});
     fs.writeFileSync(path.join(sample,"SKILL.md"),"---\r\nname: sample\r\ndescription: Example\r\n---\r\n# Example\r\n");
     fs.writeFileSync(path.join(sample,"agents","openai.yaml"),"interface:\n  display_name: Sample\n");
 }
-function fixture({root,report,done,workspace,skills}){
+function fixture({root,report,done,workspace,skills,catalog}){
     const vs=require("vscode"),fs=require("fs"),path=require("path");
     exports.activate=async function(ctx){
         if(workspace)return require("./homeFixture").activate(ctx,{root,report,done,workspace});
@@ -61,6 +70,15 @@ function fixture({root,report,done,workspace,skills}){
                     if(read(record("sample")).files[1].text!==fs.readFileSync(agent,"utf8")||
                         read(record("second")).files[0].text!==text||fs.existsSync(path.join(root,".agents","skills","second")))
                         throw Error("Skill file or location changed");
+                    if(catalog){
+                        const status=()=>read(path.join(state,"catalog-check.json"));
+                        await waitFor(()=>status()?.next&&!status().lease,"catalog",440);
+                        const cache=read(path.join(state,"catalog-cache.json"));
+                        if(status().error||!cache?.skills?.length||!status().notice||
+                            fs.readdirSync(path.join(state,"records-native")).length!==2)
+                            throw Error("Public catalog or approval boundary");
+                        fs.writeFileSync(report+"catalog",String(cache.skills.length));
+                    }
                 }
                 await run(action);
                 await pause(950);
@@ -73,13 +91,13 @@ function fixture({root,report,done,workspace,skills}){
         await run("workbench.action.closeWindow");
     };
 }
-fs.writeFileSync(path.join(dir,"index.js"),"("+fixture.toString()+")("+JSON.stringify({root,report,done,workspace,skills})+");");
+fs.writeFileSync(path.join(dir,"index.js"),"("+fixture.toString()+")("+JSON.stringify({root,report,done,workspace,skills,catalog})+");");
 console.log(root);
 const child=spawn(editor,["--new-window","--remote-debugging-address=127.0.0.1","--remote-debugging-port=0","--disable-workspace-trust","--disable-updates","--skip-welcome","--skip-release-notes","--user-data-dir",user,"--extensions-dir",extensions,"--extensionDevelopmentPath="+dir,...(workspace?[workspace]:[])],{env,stdio:"ignore",windowsHide:true});
 child.unref();
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function wait(i){
-    for(let n=0;n<150;n++){
+    for(let n=0;n<(catalog&&i===6?520:150);n++){
         if(fs.existsSync(report))throw Error(fs.readFileSync(report,"utf8"));
         if(fs.existsSync(report+i))return;
         await sleep(200);
@@ -104,6 +122,7 @@ async function wait(i){
     if(chats&&i===2&&!r.value.includes("42%"))throw Error("Missing context reading: "+r.value);
     console.log("section",i,i===0||chats&&i===2?r.value:"ok");
     if(skills&&i===6)console.log("Skill startup, new folder in second root and policy file update ok");
+    if(catalog&&i===6)console.log("Public catalog in isolated VS Code",fs.readFileSync(report+"catalog","utf8"),"skills, no installs");
     const {data}=await send("Page.captureScreenshot",{format:"png"});
     fs.writeFileSync(path.join(root,i+".png"),Buffer.from(data,"base64"));
     fs.writeFileSync(done+i,"yes");

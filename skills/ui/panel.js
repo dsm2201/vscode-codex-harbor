@@ -172,10 +172,112 @@ function projectCard(row){
   card.append(top,el('code','hint',row.cwd),bar,tags,actions);
   return card;
 }
+function showDirectory(c,list,actions,hint,title){
+  const q=get('filter').value.toLowerCase().trim();
+  const matches=(...s)=>s.join(' ').toLowerCase().replaceAll('-',' ').includes(q.replaceAll('-',' '));
+  const rows=c.rows||[],p=c.preview;
+  const btn=(name,type,params={},cls='')=>{
+    const b=button(name,()=>send(type,params),cls);
+    b.disabled=!!c.busy;return b;
+  };
+  title.textContent='Каталог OpenAI';
+  get('filter').hidden=!c.at||!!p;
+  if(c.damaged){
+    hint.textContent='Проверьте локальные файлы catalog-policy.json и catalog-check.json в папке .share-codex-skills. Подписки приостановлены.';
+    return;
+  }
+  get('filter').placeholder='Поиск по навыкам, технологиям и плагинам';
+  if(p){
+    const key=p.plugin+'/'+p.id;
+    title.textContent='Проверка навыка';
+    const panel=el('section','project inspect'),top=el('div','row');
+    top.append(el('strong','accent','$'+p.id),btn('GitHub ↗','catalogOpen',{name:p.plugin,key}));
+    panel.append(top,el('small','',p.plugin+' · '+p.sha.slice(0,12)+' · файлов '+p.files.length),el('p','',p.description));
+    for(const f of p.files){
+      const old=p.previous?.find(x=>x.name===f.name);
+      const change=old?old.text===f.text?'без изменений':'изменён':'новый';
+      const box=el('details','sourceFile');
+      box.open=f.name==='SKILL.md';
+      box.append(el('summary','',f.name+' · '+change));
+      if(old&&old.text!==f.text){
+        const prior=el('details');
+        prior.append(el('summary','hint','Установленная версия'),el('pre','',old.text));
+        box.append(prior,el('small','accent','Новая версия'));
+      }
+      box.append(el('pre','',f.text));
+      panel.append(box);
+    }
+    const bar=el('div','buttons');
+    bar.append(btn('Продолжить','catalogApprove',{key,token:p.token},'primary'),btn('Отмена','catalogCancel'));
+    panel.append(el('p','hint','На следующем шаге можно разрешить автообновления или выбрать только показанную версию.'),bar);
+    list.append(panel);
+    hint.textContent='Проверь инструкции и зависимости. Текст файлов показан без исполнения. Внешние сервисы и компоненты плагина могут потребоваться отдельно.';
+    return;
+  }
+  actions.append(btn(c.busy?'Проверяю…':c.at?'Проверить сейчас':'Получить список','catalogRead',{},'primary'),
+    btn(c.enabled?'Приостановить фоновые проверки':'Включить фоновые проверки','catalogToggle'));
+  hint.textContent=(c.at?'Проверено '+date(c.at)+'. ':'')+(c.enabled?'Проверка раз в сутки в доверенном окне. ':'Фоновые проверки выключены. ')+
+    'Подбор по проектам выполняется на этом ПК. Для добавления навыка нужно одобрение.';
+  if(c.error)list.append(el('p','warn','Не удалось получить каталог. '+(c.at?'Показан предыдущий список. ':'')+'Попробуйте ещё раз.'));
+  if(c.info)list.append(el('p','accent',c.info));
+  if(c.updated?.length)list.append(el('p','hint','Обновлены · '+c.updated.join(', ')));
+  if(!c.at)return;
+  const mine=rows.filter(r=>['installed','update','shared','missing'].includes(r.status));
+  const tips=rows.filter(r=>r.reason);
+  const tabs={tips:['Рекомендации',tips],watch:['В библиотеке',mine],skills:['Все навыки',rows],plugins:['Плагины',c.items]};
+  const mode=Object.hasOwn(tabs,state.catalog)?state.catalog:c.attention?'watch':tips.length?'tips':'skills';
+  const nav=el('nav','picker');
+  for(const [id,[text,items]] of Object.entries(tabs)){
+    const b=button(text+' · '+items.length,()=>{
+      state.catalog=id;state.limit=36;get('filter').value='';render();
+    },mode===id?'selected':'');
+    if(mode===id)b.setAttribute('aria-current','page');
+    nav.append(b);
+  }
+  list.append(nav);
+  if(mode==='plugins'){
+    const filtered=c.items.filter(x=>matches(x.name,x.category));
+    for(const x of filtered){
+      const row=el('section','project plugin');
+      const link=btn('GitHub ↗','catalogOpen',{name:x.name});
+      link.setAttribute('aria-label','Открыть '+x.name+' на GitHub');
+      row.append(el('strong','',x.name),el('small','hint',x.category),link);
+      list.append(row);
+    }
+    if(!filtered.length)list.append(el('div','empty','Нет совпадений'));
+    return;
+  }
+  const categories=new Map(c.items.map(x=>[x.name,x.category]));
+  const filtered=tabs[mode][1].filter(r=>matches(r.plugin,r.id,categories.get(r.plugin),...(r.reason?.reasons||[]),...(r.reason?.projects||[])));
+  const limit=state.limit||36;
+  if(mode==='tips'&&rows.some(r=>r.status==='hidden'))nav.append(btn('Вернуть скрытые','catalogRestore'));
+  if(!filtered.length)list.append(el('div','empty',q?'Нет совпадений':mode==='tips'?
+    'Пока нет новых рекомендаций. Подбор учитывает папки со сбором решений и включёнными подсказками.':'Здесь появятся добавленные навыки.'));
+  for(const x of filtered.slice(0,limit)){
+    const key=x.key,row=el('section','project pick'),bar=el('div','buttons');
+    row.append(el('strong','',x.id),el('small','hint',[x.plugin,categories.get(x.plugin)].filter(Boolean).join(' · ')));
+    if(x.reason)row.append(el('p','accent',x.reason.reasons.join(', ')),el('p','hint',x.reason.projects.join(', ')+
+      (x.reason.count>3?' и ещё '+(x.reason.count-3):'')));
+    const desc={occupied:'Имя занято',shared:'Добавлен на '+x.owner,installed:'В библиотеке',update:'Доступно обновление',
+      missing:'Нет в каталоге',hidden:'Скрыт из рекомендаций'};
+    if(desc[x.status])row.append(el('p',x.status==='update'?'accent':'hint',desc[x.status]+(x.version?' · '+x.version:'')+
+      (x.auto?' · автообновление':'')));
+    if(x.unsupported||x.issue)row.append(el('p','warn',x.issue||'Только просмотр на GitHub. Состав или размер пакета не поддерживается.'));
+    if(!x.unsupported&&(['available','hidden','update'].includes(x.status)||x.status==='installed'&&(!x.auto||x.issue)))
+      bar.append(btn('Проверить файлы','catalogPreview',{key},'primary'));
+    if(x.status!=='missing')bar.append(btn('GitHub ↗','catalogOpen',{name:x.plugin,key}));
+    if(x.auto)bar.append(btn('Отключить автообновление','catalogPause',{key}));
+    if(x.reason)bar.append(btn('Скрыть','catalogHide',{key}));
+    row.append(bar);list.append(row);
+  }
+  if(filtered.length>limit)list.append(button('Показать ещё · '+(filtered.length-limit),()=>{state.limit=limit+36;tools();}));
+}
 function tools(){
   const a=data.automation;
   const tabs={library:'Библиотека',projects:'Проекты',copies:'DevSync',auto:'Автоматизация',catalog:'Каталог OpenAI'};
   if(!a)return;
+  const alert=a.catalog?.attention||a.catalog?.suggestions;
+  if(alert)tabs.catalog+=' · '+alert;
   const current=Object.hasOwn(tabs,state.section)?state.section:'library';
   const nav=get('sections');nav.replaceChildren();
   for(const [key,name] of Object.entries(tabs)){
@@ -195,29 +297,7 @@ function tools(){
   get('filter').hidden=current==='auto';
   get('filter').placeholder=current==='catalog'?'Поиск по названию или категории':'Поиск по папке и навыку';
   get('filter').setAttribute('aria-label',get('filter').placeholder);
-  if(current==='catalog'){
-    const c=a.catalog||{items:[]};
-    const q=get('filter').value.toLowerCase().trim();
-    const matches=c.items.filter(p=>(p.name+' '+p.category+' '+p.name.replaceAll('-',' ')).toLowerCase().includes(q));
-    title.textContent='Плагины OpenAI'+(c.at?' · '+matches.length+' / '+c.items.length:'');
-    actions.append(button(c.busy?'Проверяю…':c.at?'Обновить список':'Получить список',()=>send('catalogRead'),'primary'));
-    actions.lastChild.disabled=!!c.busy;
-    get('filter').hidden=!c.at;
-    hint.textContent=(c.at?'Получено '+date(c.at)+'. Поиск выполняется на этом ПК. ':
-      'Кнопка загружает с GitHub названия и категории плагинов. ')+
-      'В списке только папки openai/plugins. Просмотр исходников ничего не устанавливает.';
-    if(c.error)list.append(el('p','warn','Не удалось получить каталог. '+(c.at?'Сохранён последний список этого окна. ':'')+'Попробуйте ещё раз.'));
-    if(c.at&&!matches.length)list.append(el('div','empty','Нет совпадений'));
-    for(const entry of matches){
-      const row=el('section','project plugin');
-      const link=button('GitHub ↗',()=>send('catalogOpen',{name:entry.name}));
-      link.title='Открыть '+entry.name+' на GitHub';
-      link.setAttribute('aria-label',link.title);
-      row.append(el('strong','',entry.name),el('small','hint',entry.category),link);
-      list.append(row);
-    }
-    return;
-  }
+  if(current==='catalog')return showDirectory(a.catalog||{items:[]},list,actions,hint,title);
   if(current==='auto'){
     const s=a.status;
     title.textContent='Обмен и подбор';
@@ -300,12 +380,16 @@ for(const [id,type] of Object.entries({settings:'settings',create:'create',check
 window.addEventListener('message',e=>{
   if(e.data.type==='state'){
     data=e.data.data;
+    if(e.data.catalog){
+      state.section='catalog';state.catalog=data.automation?.catalog?.attention?'watch':'tips';get('filter').value='';
+    }
     if(e.data.select){
       state.section='library';
       state.id=e.data.select;state.query='';state.attention=false;state.device=null;get('query').value='';
     }
   }else if(e.data.type==='machine'){state.section='library';state.device=e.data.device;}
   render();
+  if(e.data.catalog||e.data.data?.automation?.catalog?.preview&&state.section==='catalog')get('tools').scrollIntoView({block:'start'});
   if(e.data.select)get('results').querySelector('.active')?.scrollIntoView({block:'nearest'});
 });
 send('ready');
