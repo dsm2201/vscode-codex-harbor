@@ -26,6 +26,20 @@ function viewer(owner){
     const s={writable:true,write:r=>responses.push(JSON.parse(r)),responses};
     owner.join(s);s.ready=true;return s;
 }
+test("lost pages cannot pin an idle owner, but other clients and mutations survive disconnect",()=>{
+    const sent=[],o=new Owner(m=>sent.push(m)),a=viewer(o),b=viewer(o);
+    for(const [s,id,method] of [[a,1,"thread/items/list"],[a,2,"thread/turns/list"],[b,3,"thread/items/list"],[a,4,"thread/resume"]])
+        o.fromClient(s,{id,method,params:{threadId:"chat"}});
+    assert.equal(o.jobs.size,4);
+    o.leave(a);
+    assert.equal(o.jobs.size,2);
+    for(const m of sent.slice(0,3))o.fromCodex({id:m.id,result:{data:[]}});
+    assert.equal(a.responses.length,0);
+    assert.deepEqual(b.responses.map(r=>r.id),[3]);
+    assert.ok(o.busy);
+    o.fromCodex({id:sent[3].id,result:{}});
+    assert.equal(o.busy,false);
+});
 function fixture(t){
     const dir=temp(t),first=install(dir,1);
     const engines=[],trace=[],opts={};
