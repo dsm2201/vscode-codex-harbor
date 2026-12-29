@@ -4,7 +4,7 @@ const fs=require("node:fs"),path=require("node:path"),{execFileSync}=require("no
 const assert=require("node:assert/strict"),{createHash}=require("node:crypto");
 const {base,run}=require("../lib/snapshots");
 const {pace,response}=require("../lib/githubPace");
-const {verify,links,select,latest,installRelease}=require("../lib/releases");
+const {verify,links,latest,installRelease}=require("../lib/releases");
 const {version,publisher,name}=require("../package.json");
 const root=path.resolve(__dirname,".."),tag="v"+version,repository="dsm2201/vscode-codex-harbor";
 const dir=path.join(root,"release"),file="codex-handoff-"+version+".vsix";
@@ -40,17 +40,39 @@ async function request(method,route,body){
         return data;
     });
 }
+// GitHub uses temporary untagged URLs while a new tag is still in draft.
+// Only draft metadata can have such a URL. Never follow it or pass it to the updater.
+function checkDraft(staged,bytes,sig){
+    assert.ok(staged.draft===true&&staged.tag_name===tag&&staged.prerelease===false);
+    assert.equal(staged.assets.length,2);
+    const prefix=links.releases+"/download/";
+    let folder;
+    for(const [name,content] of [[file,bytes],[file+".sig",sig]]){
+        const asset=staged.assets.find(a=>a.name===name);
+        assert.ok(asset);
+        const url=asset.browser_download_url;
+        assert.ok(url.startsWith(prefix)&&url.endsWith("/"+name));
+        const key=url.slice(prefix.length,-name.length-1);
+        assert.ok(key===tag||/^untagged-[a-f0-9]+$/.test(key));
+        if(folder)assert.equal(key,folder);
+        folder=key;
+        assert.equal(asset.state,"uploaded");assert.equal(asset.size,content.length);assert.equal(asset.digest,hash(content));
+    }
+}
+module.exports={checkDraft};
 async function release(){
+    const resume=process.argv[2]==="--resume";
     const commit=clean();
     const notes=fs.readFileSync(path.join(root,"CHANGELOG.md"),"utf8").split(/^## /m).find(s=>s.startsWith(version+"\n")||s.startsWith(version+"\r\n"))?.split("\n").slice(1).join("\n").trim();
     assert.ok(notes&&notes.length<5000,"Missing release notes");
     const exec=(cmd,args)=>execFileSync(cmd,args,{cwd:root,windowsHide:true,stdio:"inherit"});
     if(!process.env.npm_execpath)throw Error("Use npm run release");
-    for(const args of [["run","build"],["test"]])exec(process.execPath,[process.env.npm_execpath,...args]);
+    if(!resume)exec(process.execPath,[process.env.npm_execpath,"run","build"]);
+    exec(process.execPath,[process.env.npm_execpath,"test"]);
     exec(process.execPath,["scripts/audit.js"]);
-    exec(path.join(process.env.SystemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe"),["-NoProfile","-NonInteractive","-File",path.join(root,"scripts/sign.ps1")]);
+    if(!resume)exec(path.join(process.env.SystemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe"),["-NoProfile","-NonInteractive","-File",path.join(root,"scripts/sign.ps1")]);
     const bytes=fs.readFileSync(path.join(dir,file)),sig=fs.readFileSync(path.join(dir,file+".sig"));
-    const digest=checkVersion(bytes,sig);
+    checkVersion(bytes,sig);
     const info=await request("GET","");
     assert.equal(info.full_name,repository);
     assert.equal(info.private,false);
@@ -61,6 +83,16 @@ async function release(){
     assert.equal(branch.sha,commit);
     const releases=await request("GET","/releases?per_page=100");
     let draft=releases.find(r=>r.tag_name===tag);
+    if(resume){
+        assert.ok(draft?.draft&&Number.isSafeInteger(draft.id)&&/^[a-f0-9]{40}$/.test(draft.target_commitish),"Cannot resume without the original draft");
+        checkDraft(draft,bytes,sig);
+        if(draft.target_commitish!==commit){
+            git("merge-base","--is-ancestor",draft.target_commitish,commit);
+            const changes=git("diff","--name-only",draft.target_commitish,commit).split("\n");
+            assert.ok(changes.every(f=>["scripts/release.js","test/releaseDraft.test.js"].includes(f)),"Package inputs changed. A new draft is required.");
+            draft=await request("PATCH","/releases/"+draft.id,{target_commitish:commit,draft:true});
+        }
+    }
     if(!draft)draft=await request("POST","/releases",{tag_name:tag,target_commitish:commit,name:"Codex Harbor "+version,body:notes,draft:true,prerelease:false});
     assert.ok(draft.draft&&draft.tag_name===tag&&draft.target_commitish===commit&&Number.isSafeInteger(draft.id),"Existing version or draft points to a different commit.");
     const route="/releases/"+draft.id;
@@ -72,9 +104,7 @@ async function release(){
     assert.ok(staged.draft&&staged.tag_name===tag&&staged.target_commitish===commit);
     assert.equal(staged.assets.length,2);
     assert.equal(staged.body.replaceAll("\r\n","\n"),notes.replaceAll("\r\n","\n"));
-    const [pkg,signature]=select({...staged,draft:false},"0.0.0").assets;
-    assert.equal(pkg.digest,"sha256:"+digest);
-    assert.equal(signature.digest,hash(sig));
+    checkDraft(staged,bytes,sig);
     const published=await request("PATCH",route,{draft:false,make_latest:"true"});
     assert.equal(published.draft,false);
     console.log("Published",published.html_url);
