@@ -214,10 +214,12 @@ test("launcher refresh repairs changed JS only, leaves config, executable, rollb
     fs.writeFileSync(rollback,JSON.stringify({file,old:"old.exe"}));
     const kept=[rollback,file,path.join(base,"config.json"),path.join(base,"runtime.path")].map(f=>[f,fs.readFileSync(f)]);
     fs.writeFileSync(router,"old");fs.unlinkSync(path.join(base,"codexInstall.js"));
+    fs.unlinkSync(path.join(base,"rpcLines.js"));
     assert.equal(refreshLauncher(dir,{read:()=>"other.exe"}),false);
     assert.equal(refreshLauncher(dir,{read:()=>file}),true);
     assert.equal(refreshLauncher(dir,{read:()=>file}),false);
     for(const [f,v] of kept)assert.ok(fs.readFileSync(f).equals(v));
+    assert.ok(fs.readFileSync(path.join(base,"rpcLines.js")).equals(fs.readFileSync(require.resolve("../profiles/bin/rpc-lines"))));
     for(const name of ["deskRuntime","deskHost","router","codexInstall","transport"])
         assert.ok(fs.readFileSync(path.join(base,name+".js")).equals(fs.readFileSync(path.join(__dirname,"../lib",name+".js"))));
 });

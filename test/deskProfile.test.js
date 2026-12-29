@@ -86,6 +86,7 @@ test("real Desk router keeps a running turn, resumes only metadata and changes a
     f.save("desk-hosts/111.json",{started:f.started});
     f.save("versions/candidate/config.json",{mode:"switcher",remotes:[]});
     f.select(111,"B");
+    fs.copyFileSync(require.resolve("../profiles/bin/rpc-lines"),path.join(dir,"rpcLines.js"));
     for(const file of ["run","router","deskRuntime","codexInstall","deskProfile","deskActivity","model","compaction","threadHistory","sessionUsage","continuity","panelRoutes","deskStatus","deskActions","remoteImages","diagnose"])
         fs.copyFileSync(path.join(__dirname,"../lib/"+file+".js"),path.join(dir,file+".js"));
     fs.writeFileSync(path.join(dir,"transport.js"),[

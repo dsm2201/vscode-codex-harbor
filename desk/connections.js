@@ -2,7 +2,7 @@
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { createInterface } = require('node:readline')
+const { createInterface, stringify } = require('../lib/rpcLines')
 const { EventEmitter } = require('node:events')
 const { createHash } = require('node:crypto')
 const { localProcess, remoteProcess, desktopError } = require('../lib/transport')
@@ -165,7 +165,7 @@ class Bridge extends EventEmitter {
   }
   write(msg) {
     if (!this.child?.stdin.writable) throw Error('Нет соединения с Codex.')
-    this.child.stdin.write(JSON.stringify(msg)+'\n')
+    this.child.stdin.write(stringify(msg)+'\n')
   }
   call(method,params,timeout=30000) {
     const id=++this.seq

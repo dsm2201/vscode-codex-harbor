@@ -1,5 +1,5 @@
 import { ChildProcessWithoutNullStreams } from "node:child_process";
-import * as readline from "node:readline";
+const { createInterface } = require("../bin/rpc-lines");
 import { AccountProfile } from "./accountStore";
 
 export interface RateWindow {
@@ -55,7 +55,7 @@ export async function accountRequest<T>(profile: AccountProfile, method: string,
   const child: ChildProcessWithoutNullStreams = spawnCodex(["-c", 'cli_auth_credentials_store="file"', "app-server"], {
     env: { ...process.env, CODEX_HOME: profile.codexHome }, stdio: ["pipe", "pipe", "pipe"],
   });
-  const reader = readline.createInterface({ input: child.stdout });
+  const reader = createInterface({ input: child.stdout });
   let failed: Error | undefined;
   let pending: { id: number; receive(message: any): void; reject(error: unknown): void } | undefined;
   const fail = (error: Error) => {
@@ -71,7 +71,7 @@ export async function accountRequest<T>(profile: AccountProfile, method: string,
   child.stdout.on("error", fail);
   child.stderr.on("error", fail);
   child.stderr.resume();
-  reader.on("line", (line) => {
+  reader.on("line", (line: string) => {
     try {
       const message = JSON.parse(line);
       if (pending && message && !message.method && message.id === pending.id) pending.receive(message);

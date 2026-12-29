@@ -10,6 +10,7 @@ function prepareRouter(dir,config){
     if(fs.existsSync(path.resolve(__dirname,"../assets/CodexHandoff.exe"))){
         return path.dirname(require("../lib/setup").stage(dir,config));
     }
+    fs.copyFileSync(require.resolve("../profiles/bin/rpc-lines"),path.join(dir,"rpcLines.js"));
     for(const file of ["moveHost.js","moveFiles.js","moveHistory.js","remoteWorkspace.js","transport.js","chatProjects.js","deskRuntime.js","codexInstall.js","run.js","router.js","panelRoutes.js","model.js","deskHost.js","compaction.js","threadHistory.js","sessionUsage.js","continuity.js","deskActivity.js","deskStatus.js","deskProfile.js","deskActions.js","remoteImages.js","diagnose.js"]){
         fs.copyFileSync(path.resolve(__dirname,"../lib",file),path.join(dir,file));
     }
@@ -94,6 +95,14 @@ function harness(t,auto=false){
     }
     return {send,next,rpc,runtime};
 }
+test("local history: preserve Unicode separators in JSON between readline clients",{timeout:9000},async t=>{
+    const {rpc}=harness(t);
+    await rpc("initialize",{clientInfo:{name:"history",version:"1"}});
+    const cursor="что\u2028внутри\u2029строки\\u2028";
+    const result=await rpc("thread/items/list",{threadId:"chat",cursor});
+    assert.equal(result.params.cursor,cursor);
+    assert.equal((await rpc("thread/turns/list",{threadId:"chat"})).nextCursor,"older");
+});
 test("verified remote successor inherits original device, choice and scoped activity without leaking control data",{
     timeout:12000,skip:!fs.existsSync(path.resolve(__dirname,"../assets/CodexHandoff.exe"))},async t=>{
     const {runtime,rpc}=harness(t,true);

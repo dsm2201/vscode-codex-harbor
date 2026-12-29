@@ -10,6 +10,7 @@ test("detached desktop process handles a lost pipe, restores approval and finish
  {skip:process.platform!=="win32",timeout:18000},async t=>{
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),"handoff-disconnect-"));
     const env={...process.env,HANDOFF_SESSION:"51",LOCALAPPDATA:dir,HANDOFF_PROFILE_HOME:"",HANDOFF_CODEX:process.execPath};
+    fs.copyFileSync(require.resolve("../profiles/bin/rpc-lines"),path.join(dir,"rpcLines.js"));
     for(const f of ["moveHost.js","moveFiles.js","moveHistory.js","remoteWorkspace.js","transport.js","chatProjects.js","compaction.js","threadHistory.js","sessionUsage.js","continuity.js","model.js","deskRuntime.js","deskActivity.js"])fs.copyFileSync(path.resolve(__dirname,"../lib",f),path.join(dir,f));
     fs.writeFileSync(path.join(dir,"codexInstall.js"),[
         'const test={exe:process.execPath,identity:"fixture",version:"0.0.1",missing:[]};',
@@ -28,6 +29,7 @@ test("detached desktop process handles a lost pipe, restores approval and finish
         'require("readline").createInterface({input:process.stdin}).on("line",line=>{',
         'const m=JSON.parse(line);',
         'if(m.method==="initialize")send({id:m.id,result:{ok:true}});',
+        'if(m.method==="thread/items/list")send({id:m.id,result:{data:[{type:"commandExecution",aggregatedOutput:m.params.cursor+"\\u2028next\\u2029end"}]}});',
         'if(m.method==="turn/start"){require("fs").appendFileSync('+JSON.stringify(count)+',"x");',
         'send({id:m.id,result:{turn:{id:"t1",status:"inProgress"}}});',
         'setTimeout(()=>send({method:"item/fileChange/requestApproval",params:{threadId:"chat",turnId:"t1"},id:8}),150);}',
@@ -52,6 +54,8 @@ test("detached desktop process handles a lost pipe, restores approval and finish
     }
     const a=await client();
     const id=JSON.parse(fs.readFileSync(file)).pid;
+    a.send({id:2,method:"thread/items/list",params:{threadId:"chat",cursor:"строка\u2028ещё"}});
+    assert.equal((await a.read()).result.data[0].aggregatedOutput,"строка\u2028ещё\u2028next\u2029end");
     a.send({id:3,method:"turn/start",params:{threadId:"chat",clientUserMessageId:"unique"}});
     assert.equal((await a.read()).result.turn.id,"t1");
     const exited=once(a.c,"exit");a.c.kill();await exited;
@@ -84,6 +88,7 @@ test("Windows pipes: two clients survive a background binary replacement and kee
     };
     const first=install("31.1.1");
     const env={...process.env,HANDOFF_SESSION:"61",LOCALAPPDATA:dir,HANDOFF_PROFILE_HOME:"",HANDOFF_CODEX:path.join(first,"codex.exe")};
+    fs.copyFileSync(require.resolve("../profiles/bin/rpc-lines"),path.join(dir,"rpcLines.js"));
     const file=location(env);
     for(const f of ["moveHost","moveFiles","moveHistory","remoteWorkspace","transport","model","chatProjects","compaction","threadHistory","sessionUsage","continuity","deskActivity","codexInstall","deskRuntime","deskHost"]){
         let src=fs.readFileSync(require.resolve("../lib/"+f),"utf8");

@@ -5,7 +5,7 @@
 const { spawnCodex } = require("./codex-process");
 const { randomUUID } = require("node:crypto");
 const { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync } = require("node:fs");
-const { createInterface } = require("node:readline");
+const { createInterface, stringify } = require("./rpc-lines");
 const { homedir } = require("node:os");
 const { dirname, join, relative } = require("node:path");
 const { ensureWritableAuthHome } = require("./auth-home");
@@ -245,19 +245,19 @@ function startProxy(dataDir, selected, accounts, backendArgs, registryDir, owner
           // The original client owns the initial handshake. Identity is confirmed
           // from its account/read reply, without inserting traffic into bootstrap.
           if (!owner) recordCurrentAccount(dataDir, account);
-          process.stdout.write(line + "\n");
+          process.stdout.write(stringify(message) + "\n");
           clientInitialized = true;
           resolve();
           return;
         }
         const notification = initializedMessage ?? (owner ? { method: "initialized" } : undefined);
-        if (notification) backendChild.stdin.write(JSON.stringify(notification) + "\n");
+        if (notification) backendChild.stdin.write(stringify(notification) + "\n");
         restoring = true;
         conversations.resetLoaded();
         const restored = conversations.records().map((record) => {
           const replayId = `codex-account-profiles-replay-${Date.now()}-${Math.random().toString(36).slice(2)}`;
           const reply = new Promise((resolve, reject) => replayReplies.set(replayId, { resolve, reject }));
-          backendChild.stdin.write(JSON.stringify({ method: "thread/resume", params: conversations.resume(record), id: replayId }) + "\n");
+          backendChild.stdin.write(stringify({ method: "thread/resume", params: conversations.resume(record), id: replayId }) + "\n");
           return reply.then((result) => {
             conversations.attach(record, result?.thread?.id || record.backendId);
           }).catch((error) => {
@@ -312,7 +312,7 @@ function startProxy(dataDir, selected, accounts, backendArgs, registryDir, owner
       message = conversations.toClient(message);
       turnLifecycle.recordBackendMessage(message);
       const unverifiedAccountEvent = owner && switching && message.method === "account/updated";
-      if ((!restoring || message.id !== undefined) && !unverifiedAccountEvent) process.stdout.write(JSON.stringify(message) + "\n");
+      if ((!restoring || message.id !== undefined) && !unverifiedAccountEvent) process.stdout.write(stringify(message) + "\n");
       if (canSwitch()) schedulePendingSwitch();
     });
     backendChild.stderr.pipe(process.stderr, { end: false });
@@ -341,7 +341,7 @@ function startProxy(dataDir, selected, accounts, backendArgs, registryDir, owner
       void recoverUnexpectedBackend(account, signal || code || "unknown");
     });
     if (initRequest) {
-      backendChild.stdin.write(JSON.stringify(initRequest) + "\n");
+      backendChild.stdin.write(stringify(initRequest) + "\n");
     }
   });
 
@@ -378,7 +378,7 @@ function startProxy(dataDir, selected, accounts, backendArgs, registryDir, owner
     const id = `codex-account-profiles-internal-${randomUUID()}`;
     const timer = setTimeout(() => { internalRequests.delete(id); reject(new Error(`Codex ${method} request timed out`)); }, timeoutMs);
     internalRequests.set(id, { resolve, reject, timer, backend: child });
-    child.stdin.write(JSON.stringify({ id, method, params }) + "\n");
+    child.stdin.write(stringify({ id, method, params }) + "\n");
   });
 
   const ensureConversation = async (message) => {
@@ -515,7 +515,7 @@ function startProxy(dataDir, selected, accounts, backendArgs, registryDir, owner
         pendingRequests.set(message.id, message);
         pendingSince.set(message.id, Date.now());
       }
-      child.stdin.write(JSON.stringify(conversations.toBackend(message)) + "\n");
+      child.stdin.write(stringify(conversations.toBackend(message)) + "\n");
     } else if (message.id !== undefined && message.method) {
       process.stdout.write(JSON.stringify({ id: message.id, error: { code: -32603, message: "Codex backend is unavailable; retry the request." } }) + "\n");
     }
@@ -524,7 +524,7 @@ function startProxy(dataDir, selected, accounts, backendArgs, registryDir, owner
     try {
       const response = JSON.parse(line);
       if (response.id !== undefined && !response.method) {
-        if (child?.stdin.writable) child.stdin.write(line + "\n");
+        if (child?.stdin.writable) child.stdin.write(stringify(response) + "\n");
         return;
       }
     } catch {}
