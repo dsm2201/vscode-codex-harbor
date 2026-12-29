@@ -17,7 +17,7 @@ function settings(store){
     seen.add(path.normalize(p.cwd).toLowerCase());
   }
   return {...raw,interval:intervals.includes(raw.interval)?raw.interval:15,
-    auto:raw.auto===true,suggest:raw.suggest!==false};
+    auto:raw.auto===true,adopt:raw.adopt===true,suggest:raw.suggest!==false};
 }
 function edit(store,changes){
   const prior=store.local('harbor'),cfg=settings(store);

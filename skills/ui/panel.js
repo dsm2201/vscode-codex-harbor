@@ -46,12 +46,12 @@ function listDetails(holder,label,lines){
 function feedback(){
   const target=get('feedback');target.replaceChildren();
   const issues=data.automation?.status?.issues||[];
-  listDetails(target,'Решения требуют проверки · '+issues.length,issues.map(x=>x.cwd+' · '+x.reason));
+  listDetails(target,'Навыки и решения требуют проверки · '+issues.length,issues.map(x=>(x.cwd||'$'+x.id)+' · '+x.reason));
   listDetails(target,'К обмену · '+data.changes.length,data.changes.map(c=>c.device+' · $'+c.id+' · '+(c.from||'новый')+' → '+c.to));
   listDetails(target,'Требуют проверки · '+data.conflicts.length,data.conflicts.map(c=>'$'+c.id+' · '+(messages[c.reason]||c.reason)));
   listDetails(target,'Ошибки связи и записи · '+data.failures.length,data.failures.map(f=>f.peer+' · '+f.error));
   const external=data.machines.find(m=>m.device===data.local)?.external||[];
-  listDetails(target,'Локальные навыки вне SCS · '+external.length,external.map(id=>'$'+id+' · остаётся на этом ПК'));
+  listDetails(target,'Локальные навыки вне SCS · '+external.length,external.map(id=>'$'+id+' · '+(data.automation?.adopt?'ожидает проверки':'подключите учёт в разделе «Автоматизация»')));
   if(state.device) {
     const m=data.machines.find(m=>m.device===state.device);
     listDetails(target,'Другие навыки вне синхронизации',m?.external||[]);
@@ -71,6 +71,7 @@ function detail(r){
   copyName.title='Скопировать имя для запроса в Codex';
   top.append(copyName,el('span','version','v'+v.version));
   block.append(top,el('h1','',r.title),el('p','summary',r.description));
+  if(r.resources)listDetails(block,'Файлы навыка · '+r.resources.length,r.resources);
   const when=el('div','bar');
   when.append(el('span','','Создан '+date(r.log[0].at)),el('span','','Изменён '+date(v.at)+' · '+v.by));
   block.append(when);
@@ -194,12 +195,15 @@ function tools(){
       bar.append(...buttons);node.append(el('strong','',title),el('p','hint',text),bar);list.append(node);
     };
     card(a.auto?'Автообмен включён':'Автообмен выключен',
-      (a.peers.length?'Группа · '+[data.local,...a.peers].join(' · '):'Выберите доверенные ПК для двустороннего обмена.')+
+      (a.peers.length?'Группа · '+[data.local,...a.peers].join(' · ')+'.':'Выберите доверенные ПК для двустороннего обмена.')+
       ' Проверки идут при открытом доверенном окне VS Code. Расхождения останутся в библиотеке для сравнения.',
       [button(a.auto?'Приостановить':'Настроить обмен',()=>send('autoGroup')),button('Каждые '+a.interval+' мин',()=>send('interval'))]);
     card('Подбор по задаче '+(a.suggest?'включён':'выключен'),'К навыкам папки могут добавиться ещё два по названию или совпадению тем. Проверить выбор можно в разделе «Проекты».',
       [button(a.suggest?'Отключить':'Включить',()=>send('suggest'))]);
-    card('Решения · '+a.projects.filter(x=>x.learn).length+' папок',
+    card('Учёт локальных навыков '+(a.adopt?'включён':'выключен'),
+      'Harbor проверяет пользовательские папки .agents/skills и .codex/skills. Новые навыки и их правки сохраняются с историей. При конфликте или неподдерживаемом файле проверьте предупреждение над списком.',
+      [button(a.adopt?'Приостановить учёт':'Подключить навыки',()=>send('adopt'))]);
+    card('Папки со сбором решений · '+a.projects.filter(x=>x.learn).length,
       'Включите сбор для доверенной папки в «Проектах». В PROJECT_CONTEXT.md под заголовком ## Решения для Harbor добавляйте строки вида «- ключ | решение | причина | проверка». Ключ пишите латиницей с дефисами. Без секретов, команд и личных данных. Новый текст с прежним ключом обновляет навык. Отключение сбора сохраняет историю.');
     return;
   }

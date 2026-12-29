@@ -9,7 +9,7 @@ function reportProgram(peer,members){
   alias(peer);members.forEach(alias);
   const load=(key,file)=>'register('+JSON.stringify(key)+',function(module,require){\n'+fs.readFileSync(require.resolve(file),'utf8')+'\n});\n';
   return 'const modules={};function register(id,fn){const m={exports:{}};fn(m,key=>modules[key]||require(key));modules[id]=m.exports;}\n'+
-    load('./store','./store')+load('../../lib/skillRoutes','../../lib/skillRoutes')+load('./devSync','./devSync')+
+    load('./native','./native')+load('./store','./store')+load('../../lib/skillRoutes','../../lib/skillRoutes')+load('./devSync','./devSync')+
     'const peer='+JSON.stringify(peer)+',members='+JSON.stringify(members)+';\n'+rawRemainder();
 }
 function rawRemainder(){

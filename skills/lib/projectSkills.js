@@ -21,9 +21,10 @@ function projectIndex(store,roots=defaultRoots()){
   const {device}=store.config(),{entries,blocked}=store.snapshot();
   const folders=new Map(),explicit=new Map();
   const candidates=new Map(),installed=new Set();
-  for(const name of usable(store.root,true)?fs.readdirSync(store.root):[]){
-    const dir=path.join(store.root,name),file=path.join(dir,'SKILL.md');
-    if(!valid(name)||!usable(dir,true)||!selection.safeFile(file)||blocked[name]||!selection.implicit(store.root,name))continue;
+  for(const root of [store.root,store.fallback].filter(Boolean))for(const name of usable(root,true)?fs.readdirSync(root):[]){
+    const dir=path.join(root,name),file=path.join(dir,'SKILL.md');
+    if(!valid(name)||!usable(dir,true)||!selection.safeFile(file)||blocked[name]||!selection.implicit(root,name))continue;
+    if(store.fallback&&fs.existsSync(path.join(root===store.root?store.fallback:store.root,name)))continue;
     const id=/^name:\s*["']?([\w-]+)["']?\s*$/m.exec(fs.readFileSync(file,'utf8').slice(0,2000))?.[1];
     if(id===name)installed.add(name);
   }

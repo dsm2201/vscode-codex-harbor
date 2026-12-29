@@ -4,6 +4,7 @@ const fs=require("node:fs"),path=require("node:path"),{spawn,execFileSync}=requi
 // This test uses a stub Codex extension. Do not publish the captures from device diagnostics.
 const editor=path.join(process.env.LOCALAPPDATA,"Programs","Microsoft VS Code","Code.exe");
 const chats=process.argv.includes("--chats");
+const skills=!chats&&process.argv.includes("--skills");
 const root=fs.mkdtempSync(path.join(os.tmpdir(),"harbor-ui-")),dir=path.join(root,"test"),report=path.join(root,"report"),done=path.join(root,"done");
 const user=path.join(root,"data"),extensions=path.join(root,"extensions"),unpack=path.join(extensions,"package");
 const env={...process.env,HOME:root,USERPROFILE:root,APPDATA:root,LOCALAPPDATA:root};
@@ -15,7 +16,17 @@ fs.renameSync(path.join(unpack,"extension"),path.join(extensions,"dsm2201.codex-
 fs.writeFileSync(path.join(user,"User/settings.json"),JSON.stringify({"workbench.startupEditor":"none","workbench.secondarySideBar.defaultVisibility":"hidden","workbench.activityBar.location":"hidden","workbench.editor.showTabs":"multiple","workbench.sideBar.location":"left","workbench.tips.enabled":false,"telemetry.telemetryLevel":"off","extensions.autoCheckUpdates":false,"extensions.autoUpdate":false,"update.mode":"none","workbench.colorTheme":"Default Dark Modern","workbench.panel.defaultLocation":"bottom"}));
 fs.writeFileSync(path.join(dir,"package.json"),JSON.stringify({name:"chatgpt",publisher:"openai",version:"0.0.1",main:"./index.js",activationEvents:["onStartupFinished"],engines:{vscode:"^1.96.0"}}));
 const workspace=chats?require("./homeFixture").prepare({root,user,extensions,dir}):null;
-function fixture({root,report,done,workspace}){
+if(skills){
+    const store=require("../skills/lib/store").createStore(root);
+    store.configure("example",[]);
+    require("../skills/lib/preferences").edit(store,c=>{c.adopt=true;});
+    fs.mkdirSync(store.fallback,{recursive:true});
+    const sample=path.join(store.root,"sample");
+    fs.mkdirSync(path.join(sample,"agents"),{recursive:true});
+    fs.writeFileSync(path.join(sample,"SKILL.md"),"---\r\nname: sample\r\ndescription: Example\r\n---\r\n# Example\r\n");
+    fs.writeFileSync(path.join(sample,"agents","openai.yaml"),"interface:\n  display_name: Sample\n");
+}
+function fixture({root,report,done,workspace,skills}){
     const vs=require("vscode"),fs=require("fs"),path=require("path");
     exports.activate=async function(ctx){
         if(workspace)return require("./homeFixture").activate(ctx,{root,report,done,workspace});
@@ -29,6 +40,28 @@ function fixture({root,report,done,workspace}){
             const steps=["codexHarbor.open","codexHarbor.profiles","codexHarbor.skills","codexHandoff.health","codexHandoff.setup","codexHarbor.updates","codexHarbor.open"];
             for(const [index,action] of steps.entries()){
                 if(fs.existsSync(done))break;
+                if(skills&&index===6){
+                    const state=path.join(root,".share-codex-skills");
+                    const record=id=>path.join(state,"records-native",id+".json");
+                    const read=file=>fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):null;
+                    const waitFor=async(condition,stage,timeout)=>{
+                        for(let i=0;i<timeout;i++){if(condition())return;await pause(200);}
+                        throw Error("Skill automation timed out during "+stage);
+                    };
+                    await waitFor(()=>read(path.join(state,"harbor-status.json"))?.at,"startup",85);
+                    const initial=read(record("sample"));
+                    if(initial?.files.length!==2||initial.log.length!==1)throw Error("Missing packaged skill");
+                    const second=path.join(root,".codex","skills","second");
+                    fs.mkdirSync(second);
+                    const text="---\nname: second\ndescription: Second\n---\n# Second\n";
+                    fs.writeFileSync(path.join(second,"SKILL.md"),text);
+                    const agent=path.join(root,".agents","skills","sample","agents","openai.yaml");
+                    fs.appendFileSync(agent,"policy:\n  allow_implicit_invocation: false\n");
+                    await waitFor(()=>read(record("second"))&&read(record("sample"))?.log.length===2,"file events",45);
+                    if(read(record("sample")).files[1].text!==fs.readFileSync(agent,"utf8")||
+                        read(record("second")).files[0].text!==text||fs.existsSync(path.join(root,".agents","skills","second")))
+                        throw Error("Skill file or location changed");
+                }
                 await run(action);
                 await pause(950);
                 const tabs=window.tabGroups.all.flatMap(g=>g.tabs.map(t=>t.label));
@@ -40,7 +73,7 @@ function fixture({root,report,done,workspace}){
         await run("workbench.action.closeWindow");
     };
 }
-fs.writeFileSync(path.join(dir,"index.js"),"("+fixture.toString()+")("+JSON.stringify({root,report,done,workspace})+");");
+fs.writeFileSync(path.join(dir,"index.js"),"("+fixture.toString()+")("+JSON.stringify({root,report,done,workspace,skills})+");");
 console.log(root);
 const child=spawn(editor,["--new-window","--remote-debugging-address=127.0.0.1","--remote-debugging-port=0","--disable-workspace-trust","--disable-updates","--skip-welcome","--skip-release-notes","--user-data-dir",user,"--extensions-dir",extensions,"--extensionDevelopmentPath="+dir,...(workspace?[workspace]:[])],{env,stdio:"ignore",windowsHide:true});
 child.unref();
@@ -70,6 +103,7 @@ async function wait(i){
     const {result:r}=await send("Runtime.evaluate",{expression:'document.querySelector(".part.statusbar")?.innerText',returnByValue:true});
     if(chats&&i===2&&!r.value.includes("42%"))throw Error("Missing context reading: "+r.value);
     console.log("section",i,i===0||chats&&i===2?r.value:"ok");
+    if(skills&&i===6)console.log("Skill startup, new folder in second root and policy file update ok");
     const {data}=await send("Page.captureScreenshot",{format:"png"});
     fs.writeFileSync(path.join(root,i+".png"),Buffer.from(data,"base64"));
     fs.writeFileSync(done+i,"yes");

@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {gzipSync,gunzipSync} = require('node:zlib');
 const {runNode} = require('./transport');
-const {alias, check, slug, validate, revision, digest, ancestor} = require('./store');
+const {alias, check, slug, validate, revision, digest, ancestor, evolve} = require('./store');
 
 // Keep each Windows OpenSSH reply below a single 32 KiB output block.
 const PAGE = 24 * 1024, MAX_BYTES = 16 * 1024 * 1024;
@@ -20,6 +20,22 @@ function verifySnap(snap, device) {
   snap.external.forEach(slug);
   Object.keys(snap.blocked).forEach(slug);
   return snap;
+}
+// Two users may independently enroll identical local folders. Only join
+// histories when every file is byte-identical, including policy and references.
+function identical(candidates){
+  const sorted=[...candidates].sort(([a],[b])=>a.localeCompare(b)).map(([,item])=>item);
+  const [first,...rest]=sorted;
+  if(!rest.length||!first.files||!rest.every(x=>x.files&&digest(x.files)===digest(first.files)))return;
+  const sources=[...new Map(sorted.flatMap(x=>x.sources).map(s=>[digest(s),s])).values()];
+  if(sources.length>40)return;
+  try{
+    const newest=sorted.map(revision).sort((a,b)=>a.at.localeCompare(b.at)).at(-1);
+    const merged=evolve({...first,sources},newest.by,'Объединены истории одинаковых файлов',first,rest);
+    // Derive the same record regardless of polling order or clock skew.
+    revision(merged).at=newest.at;
+    return [digest(merged),merged];
+  }catch{return;}
 }
 // Resolve by ancestry, not by revision number, timestamp or last writer.
 function plan(snapshots) {
@@ -38,6 +54,10 @@ function plan(snapshots) {
       const item=s.entries[id]; candidates.set(digest(item),item);
     }
     const heads=[...candidates].filter(([,item])=>[...candidates.keys()].every(h=>digest(item)===h || ancestor(item,h)));
+    if(!held.length&&!heads.length){
+      const merged=identical(candidates);
+      if(merged)heads.push(merged);
+    }
     if (held.length || heads.length!==1) {
       conflicts.push({id,reason:held.length ? held.map(s=>s.device+' · '+(s.blocked[id]||'external')).join(', ') : 'fork'});
       continue;
@@ -56,7 +76,7 @@ function plan(snapshots) {
 
 // Only this bundled, fixed program is sent. Incoming data is JSON, never executable code.
 function workerSource(packet) {
-  const lib=fs.readFileSync(path.join(__dirname,'store.js'),'utf8');
+  const lib='const bundledNative=('+require('./native').toString()+');\n'+fs.readFileSync(path.join(__dirname,'store.js'),'utf8');
   const data=gzipSync(JSON.stringify(packet)).toString('base64');
   return lib+'\nconst PAGE='+PAGE+', MAX_BYTES='+MAX_BYTES+';\n'+
     'const request=JSON.parse(require("node:zlib").gunzipSync(Buffer.from("'+data+'","base64"),{maxOutputLength:MAX_BYTES}).toString("utf8"));\n'+

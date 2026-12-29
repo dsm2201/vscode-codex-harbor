@@ -47,6 +47,12 @@ For scheduled exchange, select the same trusted group on every PC. Each particip
 
 DevSync shows Git working copies with AGENTS.md and HANDOFF.md. Compare GitHub repositories across the group by commit and local change count. A clean main branch can be updated by reviewing and confirming a fast-forward. Skill exchange never performs a Git update.
 
+### Local skill discovery
+
+Enable local discovery in Skills → Automation on each trusted PC. Harbor checks user folders under `~/.agents/skills` and `~/.codex/skills`, excluding `.system`. The current files stay in place. Harbor versions SKILL.md, optional agents/openai.yaml and UTF-8 reference documents (md, txt, json, yaml or yml) together, up to 64 files and 192 KiB per skill. All group members receive managed content when sync is enabled. Review sensitive material before opting in.
+
+Unsupported files, links, duplicate locations, missing resources and suspected credentials require review. Diverging histories are kept for comparison unless every file is identical. Native records live in `~/.share-codex-skills/records-native` alongside the original single-file registry. Use Harbor 2.6.1 or later on all participating PCs. Run `node skills/cli.js discover` to preview local enrollment and add `--apply` to record eligible files locally.
+
 ## Updates
 
 The download icon opens release notes and the update action. Harbor checks GitHub Releases every 12 hours. Automatic installation is opt-in. The extension verifies signed packages before requesting installation from VS Code. Reload the window after active tasks finish.

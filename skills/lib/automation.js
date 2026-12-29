@@ -1,8 +1,10 @@
 'use strict';
 const crypto=require('node:crypto');
+const path=require('node:path');
 const {check,digest}=require('./store');
 const {settings}=require('./preferences');
 const {learn}=require('./knowledge');
+const {discover}=require('./discovery');
 const {projectIndex,publish}=require('./projectSkills');
 const mesh=require('./mesh');
 
@@ -18,13 +20,17 @@ function group(store,automatic=false,transport=mesh.ssh,dirty=()=>false){
     return {device:full.device,peers:cfg.peers,members:[full.device,...cfg.peers].sort()};
   }
   const initial=config(),unchanged=()=>check(digest(config())===digest(initial),'Изменилась группа обмена');
+  const unsaved=(id,item)=>{
+    const file=store.skillFile(id);
+    return dirty(file)||item?.files?.some(f=>dirty(path.join(path.dirname(file),f.name)));
+  };
   const limited={...store,config,snapshot(){
     const snap=store.snapshot();
-    for(const id of Object.keys(snap.entries))if(dirty(store.skillFile(id)))snap.blocked[id]='edited';
+    for(const [id,item] of Object.entries(snap.entries))if(unsaved(id,item))snap.blocked[id]='edited';
     return snap;
   },apply(changes){
     unchanged();
-    check(!changes.some(c=>dirty(store.skillFile(c.item.id))),'Открыты несохранённые навыки');
+    check(!changes.some(c=>unsaved(c.item.id,c.item)),'Открыты несохранённые навыки');
     return store.apply(changes);
   }};
   const send=(peer,req)=>{
@@ -36,7 +42,11 @@ function group(store,automatic=false,transport=mesh.ssh,dirty=()=>false){
 }
 function scanLocal(store,roots,dirty){
   let map=projectIndex(store,roots);
+  const discovery=settings(store).adopt?discover(store,{apply:true,dirty,roots,map}):{updated:[],issues:[]};
+  if(discovery.updated.length)map=projectIndex(store,roots);
   const local=learn(store,map,{dirty});
+  local.imported=discovery.updated;
+  local.issues.push(...discovery.issues);
   if(local.updated.length)map=projectIndex(store,roots);
   publish(store,roots,map);
   return {local,map};
@@ -54,7 +64,8 @@ async function cycle(store,{roots,dirty,force=false,transport,now=()=>Date.now()
   let status={at:time,updates:[],issues:[],conflicts:[],failures:[],applied:0},recent;
   try{
     const {local}=scanLocal(store,roots,dirty);
-    status.updates=local.updated;
+    status.imported=local.imported;
+    status.updates=local.updated.concat(local.imported);
     status.issues=local.issues;
     if(cfg.auto){
       const conn=group(store,true,transport,dirty);

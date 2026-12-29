@@ -20,7 +20,8 @@ function view(store,recent=null){
     const peers=machines.filter(m=>m.versions?.[id]);
     const different=peers.filter(m=>m.versions[id].hash!==digest(r)).map(m=>m.device);
     const conflict=conflicts.find(c=>c.id===id);
-    items.push({...r,local:!!local.entries[id],dirty:local.blocked[id]||null,different,
+    const {files,...info}=r;
+    items.push({...info,resources:files?.map(f=>f.name),local:!!local.entries[id],dirty:local.blocked[id]||null,different,
       conflict:conflict?.reason||null,devices:peers.map(p=>p.device)});
   }
   items.sort((a,b)=>a.title.localeCompare(b.title,'ru'));

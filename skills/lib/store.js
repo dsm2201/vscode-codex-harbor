@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const packages=(typeof bundledNative==='function'?bundledNative:require('./native'))({check,slug,digest,detectSecret});
 
 function check(ok, message) { if (!ok) throw new Error(message); }
 function slug(s) {
@@ -31,8 +32,13 @@ function exact(value, fields) {
   check(value && Object.keys(value).sort().join(' ')===fields,'Неподдерживаемые поля записи');
 }
 function validate(item) {
-  exact(item,'body description id log sources title');
+  const native=item&&Object.hasOwn(item,'files');
+  exact(item,native?'body description files id log sources title':'body description id log sources title');
   const {id, title, description, body, sources, log} = item;
+  if(native){
+    const meta=packages.validate(id,item.files);
+    check(title===meta.title&&body===meta.body&&description===meta.description,'Поля не совпали с SKILL.md');
+  }
   slug(id); clean(title, 100); clean(description, 600);
   check(!/[<>]/.test(description),'Уберите угловые скобки из описания');
   check(typeof body === 'string' && body.trim() && body.length <= 32000 && !/[\x00-\x08\x0b-\x1f\x7f]/.test(body), 'Пустое или некорректное содержание ' + id);
@@ -40,6 +46,7 @@ function validate(item) {
   for (const s of sources) {
     exact(s,'device kind path');
     alias(s.device); clean(s.path, 620); clean(s.kind, 160);
+    detectSecret(s.path+'\n'+s.kind);
     check(/^(?:[A-Za-z]:[\\/]|\/(?!\/))/.test(s.path) && !s.path.includes('://') && !s.path.includes('\x60'), 'Нужен абсолютный локальный путь');
   }
   check(Array.isArray(log) && log.length && log.length <= 1000, 'Нет истории версий');
@@ -54,6 +61,7 @@ function validate(item) {
   return item;
 }
 function render(item) {
+  if(item.files)return item.files.find(f=>f.name==='SKILL.md').text;
   const sources = item.sources.map(s => '- **' + s.device + '** · \x60' + s.path + '\x60 · ' + s.kind).join('\n');
   return '---\nname: ' + item.id + '\ndescription: ' + JSON.stringify(item.description) + '\n---\n\n# ' +
     item.title + '\n\n' + item.body.trim() + (sources ? '\n\n## Где искать исходники\n\n' + sources : '') + '\n';
@@ -107,11 +115,29 @@ function atomic(file, data) {
 function createStore(home = os.homedir()) {
   const state = path.join(home,'.share-codex-skills'), agents = path.join(home,'.agents');
   const root = path.join(agents,'skills'), records = path.join(state,'records');
+  // An older SCS build will still see an unchanged local skill. It cannot
+  // flatten the multi-file record or replace it with a single Markdown file.
+  const nativeRecords=path.join(state,'records-native');
+  const fallback=path.join(home,'.codex','skills');
   const configFile = path.join(state,'devices.json'), cacheFile = path.join(state,'inventory.json');
-  const skillFile = id => path.join(root,slug(id),'SKILL.md');
-  const recordFile = id => path.join(records,slug(id)+'.json');
+  const nativeFile=id=>path.join(nativeRecords,slug(id)+'.json');
+  const recordFile=id=>path.join(records,slug(id)+'.json');
+  const exists=file=>!!fs.lstatSync(file,{throwIfNoEntry:false});
+  const skillFile = id => {
+    const name=slug(id);
+    const base=exists(nativeFile(name))&&!exists(path.join(root,name))&&exists(path.join(fallback,name))?fallback:root;
+    return path.join(base,name,'SKILL.md');
+  };
+  function sourceDir(id){
+    slug(id);
+    const dirs=[root,fallback].map(base=>path.join(base,id)).filter(exists);
+    check(dirs.length<=1,'Две папки с одним именем. Сравните их вручную');
+    const dir=dirs[0];
+    if(dir)packages.location(dir,true);
+    return dir;
+  }
   function paths() {
-    regular(state,true); regular(records,true); regular(agents,true); regular(root,true);
+    regular(state,true); regular(records,true); regular(nativeRecords,true); regular(agents,true); regular(root,true);
   }
   function config() {
     paths();
@@ -129,12 +155,23 @@ function createStore(home = os.homedir()) {
   }
   function current(id) {
     paths();
+    const imported=read(nativeFile(id));
+    if(imported!==null){
+      check(!exists(recordFile(id)),'Найдены две записи навыка');
+      const item=validate(JSON.parse(imported));
+      check(item.id===id&&item.files,'Неверный пакет');
+      const dir=sourceDir(id);
+      if(!dir||!exists(path.join(dir,'SKILL.md')))return {item,status:'missing',text:null};
+      const files=packages.scan(dir);
+      const text=files.find(f=>f.name==='SKILL.md')?.text;
+      return {item,files,text,status:digest(files)===digest(item.files)?'clean':'edited'};
+    }
     const file = skillFile(id);
     const dir = regular(path.dirname(file),true);
     const raw = read(recordFile(id));
     if (raw === null) return {item:null,status:dir?'external':'absent',text:null};
     const item = validate(JSON.parse(raw));
-    check(item.id === id, 'Имя файла не совпало');
+    check(item.id === id&&!item.files, 'Имя файла не совпало');
     const text = read(file);
     return {item,status:text === null ? 'missing' : text.replace(/\r\n/g,'\n') === render(item) ? 'clean':'edited',text};
   }
@@ -142,7 +179,7 @@ function createStore(home = os.homedir()) {
     const {device} = config();
     const entries = Object.create(null), blocked = Object.create(null);
     const external = new Set();
-    if (regular(records,true)) for (const f of fs.readdirSync(records)) {
+    for (const repo of [records,nativeRecords])if(regular(repo,true))for (const f of fs.readdirSync(repo)) {
       if (!/^[a-z0-9-]+\.json$/.test(f)) continue;
       const id = f.slice(0,-5);
       try {
@@ -151,21 +188,57 @@ function createStore(home = os.homedir()) {
         if (status!=='clean') blocked[id]=status;
       } catch {blocked[id]='invalid';}
     }
-    for (const folder of [root,path.join(home,'.codex','skills')]) {
+    for (const folder of [root,fallback]) {
       if (!fs.existsSync(folder)) continue;
+      try{packages.location(folder,true);}catch{continue;}
       for (const dir of fs.readdirSync(folder,{withFileTypes:true})) {
         try {slug(dir.name);} catch {continue;}
-        if (folder===root && (entries[dir.name] || blocked[dir.name])) continue;
+        if (blocked[dir.name]||entries[dir.name]&&(folder===root||entries[dir.name].files)) continue;
         if (dir.isSymbolicLink() || fs.existsSync(path.join(folder,dir.name,'SKILL.md'))) external.add(dir.name);
       }
     }
     return {device,computer:os.hostname(),at:new Date().toISOString(),entries,blocked,external:[...external]};
   }
   function capture(id,note,version,others=[]) {
-    const {item,status,text}=current(id);
+    const {item,status,text,files}=current(id);
     check(item && (status==='edited'||(status==='clean' && others.length)), 'Сначала измените и сохраните SKILL.md');
+    if(item.files){
+      check(others.every(x=>x.files),'Разные форматы. Проверьте копии вручную');
+      return register(id,{hash:digest(files),expected:digest(item),note,version,others});
+    }
+    check(others.every(x=>!x.files),'Разные форматы. Проверьте копии вручную');
     const next=evolve(parseEdit(item,text),config().device,note,item,others,version);
     return save(next,digest(item),digest(text));
+  }
+  function history(item){
+    const dir=path.join(state,'history');ensure(dir);
+    const backup=path.join(dir,digest(item)+'.json');
+    if(!regular(backup))atomic(backup,JSON.stringify(item));
+    else check(digest(JSON.parse(read(backup)))===digest(item),'Проверьте резервную версию');
+  }
+  function register(id,{hash,expected=null,sources=[],note,version,others=[]}){
+    const {device}=config();slug(id);
+    [state,nativeRecords].forEach(ensure);
+    const lock=path.join(state,id+'.lock'),fd=fs.openSync(lock,'wx',0o600);
+    try{
+      check(!exists(recordFile(id)),'Имя уже используется');
+      const previous=current(id).item,dir=sourceDir(id);
+      check(dir&&(previous?digest(previous):null)===expected,'Изменилась версия навыка');
+      const next=packages.fields(id,dir,previous?.sources||sources);
+      check(digest(next.files)===hash,'Пакет изменился во время проверки');
+      check(!previous||previous.files.every(f=>next.files.some(g=>g.name===f.name)),'Отсутствует файл прежней версии. Проверьте копию');
+      for(const other of others){
+        check(validate(other).id===id&&other.files,'Проверьте форматы и имена при объединении');
+        const missing=other.files.find(f=>!next.files.some(g=>g.name===f.name));
+        if(missing)throw Error('Для объединения сохраните в локальной папке файл '+missing.name);
+      }
+      if(previous&&digest(previous.files)===hash&&!others.length)return previous;
+      const item=evolve(next,device,note||(previous?'Уточнены файлы навыка':'Принят локальный навык'),previous,others,version);
+      if(previous)history(previous);
+      check(sourceDir(id)===dir&&digest(packages.scan(dir))===hash,'Файлы изменились во время проверки');
+      atomic(nativeFile(id),JSON.stringify(item)+'\n');
+      return item;
+    }finally{fs.closeSync(fd);fs.unlinkSync(lock);}
   }
   function save(item, expected, localEdit = null) {
     validate(item);
@@ -177,14 +250,25 @@ function createStore(home = os.homedir()) {
     try {
       const now=current(id);
       check((now.item ? digest(now.item) : null)===expected,'Изменилось после проверки: '+id);
+      check(!now.item||!!item.files===!!now.item.files,'Формат изменён. Сравните вручную');
+      if(item.files){
+        const dir=sourceDir(id);
+        if(now.item){
+          check(dir&&now.status==='clean'&&ancestor(item,expected),'Есть локальные изменения');
+          history(now.item);
+        }else check(!dir&&now.status==='absent','Уже есть локальный навык');
+        ensure(nativeRecords);
+        const persist=()=>atomic(nativeFile(id),JSON.stringify(item)+'\n');
+        if(now.item&&digest(now.files)===digest(item.files))persist();
+        else packages.install(dir||path.join(root,id),state,item,now.item,persist);
+        return item;
+      }
       if (now.item) {
         check(localEdit ? now.text!==null && digest(now.text)===localEdit : now.status==='clean', 'Сохраните правки: '+id);
         check(ancestor(item,expected),'Расхождение версий: '+id);
-        const history=path.join(state,'history'); ensure(history);
-        const backup=path.join(history,expected+'.json');
-        if (!regular(backup)) atomic(backup,JSON.stringify(now.item));
+        history(now.item);
       } else {
-        check(now.status==='absent' && !fs.existsSync(path.join(home,'.codex','skills',id,'SKILL.md')), 'Уже есть сторонний навык '+id);
+        check(now.status==='absent' && !sourceDir(id), 'Уже есть сторонний навык '+id);
         fs.mkdirSync(path.dirname(skillFile(id)),{mode:0o700});
       }
       const file=skillFile(id);
@@ -201,7 +285,7 @@ function createStore(home = os.homedir()) {
   }
   function index() {
     const snap=snapshot();
-    if (!snap.entries['share-codex-skills'] || snap.blocked['share-codex-skills']) return;
+    if (!snap.entries['share-codex-skills'] || snap.entries['share-codex-skills'].files || snap.blocked['share-codex-skills']) return;
     const refs=path.join(root,'share-codex-skills','references');
     ensure(refs);
     const file=path.join(refs,'catalog.md');
@@ -253,7 +337,7 @@ function createStore(home = os.homedir()) {
       if(read(file)!==body)atomic(file,body);
     }finally{fs.closeSync(fd);fs.unlinkSync(lock);}
   }
-  return {state,root,configFile,skillFile,config,configure,snapshot,current,save,index,apply,capture,cache,remember,local,writeLocal};
+  return {state,root,fallback,configFile,skillFile,sourceDir,config,configure,snapshot,current,save,index,apply,capture,register,cache,remember,local,writeLocal};
 }
 
-module.exports={check,alias,slug,digest,clean,validate,revision,ancestor,parseEdit,render,evolve,createStore,detectSecret};
+module.exports={check,alias,slug,digest,clean,validate,revision,ancestor,parseEdit,render,evolve,createStore,detectSecret,packages};

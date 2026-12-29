@@ -33,6 +33,12 @@ async function main([action, ...args]) {
       const s=[r.id,r.title,r.description,r.body,...r.sources.flatMap(x=>[x.device,x.path])].join(' ').toLowerCase();
       if(terms.every(t=>s.includes(t))) console.log('$'+r.id,revision(r).version,snap.blocked[r.id]||'',r.title,'·',r.description);
     }
+  } else if (action==='discover') {
+    const apply=args[0]==='--apply';
+    const {pending,updated,issues}=require('./lib/discovery').discover(store,{apply});
+    if(apply)require('./lib/projectSkills').publish(store);
+    console.log(JSON.stringify({pending,updated,issues},null,2));
+    if(issues.length)process.exitCode=2;
   } else if (action==='index') {store.index();}
   else if(action==='status') console.log(JSON.stringify({config:store.config(),here:compact(store.snapshot()),cache:store.cache()},null,2));
   else if(action==='preview'||action==='sync') {
@@ -44,6 +50,6 @@ async function main([action, ...args]) {
       console.log(JSON.stringify({applied:applied.length,conflicts,failures},null,2));
       if(conflicts.length||failures.length) process.exitCode=2;
     }
-  } else console.log('node cli.js configure DEVICE [SSH_ALIAS ...] | import skills.json | list | search TERMS | record ID "NOTE" [VERSION] | status | preview | sync --apply | index');
+  } else console.log('node cli.js configure DEVICE [SSH_ALIAS ...] | import skills.json | list | search TERMS | record ID "NOTE" [VERSION] | status | preview | sync --apply | index | discover [--apply]');
 }
 main(process.argv.slice(2)).catch(e=>{ console.error(e.message);process.exitCode=1; });

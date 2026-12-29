@@ -3,8 +3,11 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {spawn}=require('node:child_process');
 const readline=require('node:readline');
-const dir=path.join(os.homedir(),'.share-codex-skills','records');
-const expected=fs.readdirSync(dir).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5));
+const state=path.join(os.homedir(),'.share-codex-skills');
+const expected=[...new Set(['records','records-native'].flatMap(name=>{
+  const dir=path.join(state,name);
+  return fs.existsSync(dir)?fs.readdirSync(dir).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5)):[];
+}))];
 function installed(){
   const root=path.join(os.homedir(),'.vscode','extensions');
   if(process.platform!=='win32'||!fs.existsSync(path.join(root,'extensions.json')))return;
@@ -40,9 +43,9 @@ io.on('line',line=>{
   } else if(msg.id===2) {
     const report=msg.result.data.map(d=>{
       const found=d.skills.filter(s=>expected.includes(s.name)&&s.enabled!==false&&s.scope.toLowerCase()==='user');
-      return {cwd:d.cwd,skills:found.length,missing:expected.filter(id=>!found.some(s=>s.name===id)),errors:d.errors?.length||0};
+      return {cwd:d.cwd,skills:new Set(found.map(s=>s.name)).size,missing:expected.filter(id=>!found.some(s=>s.name===id)),errors:d.errors?.length||0};
     });
-    finish(expected.length>0&&report.length>0&&report.every(d=>!d.missing.length),report);
+    finish(expected.length>0&&report.length>0&&report.every(d=>!d.missing.length&&!d.errors),report);
   }
 });
 send({id:1,method:'initialize',params:{clientInfo:{name:'share_codex_skills_check',title:'ShareCodexSkills',version:'0.1.3'}}});

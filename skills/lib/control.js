@@ -14,13 +14,17 @@ function controls(vscode,store){
     const projects=map.routes.map(r=>({...r,name:path.basename(r.cwd),
       selected:route(map,r.cwd).filter(x=>!map.blocked.includes(x.id)),
       git:copies.find(v=>same(v.cwd,r.cwd))}));
-    const {auto,suggest,peers,interval}=cfg;
-    return {projects,auto,suggest,peers,interval,status:store.local('harbor-status'),checked,checking,updating};
+    const {auto,adopt,suggest,peers,interval}=cfg;
+    return {projects,auto,adopt,suggest,peers,interval,status:store.local('harbor-status'),checked,checking,updating};
   }
   async function handle(msg,refresh){
     check(workspace.isTrusted,'Откройте доверенное окно');
     const cfg=settings(store);
-    if(msg.type==='autoGroup'){
+    if(msg.type==='adopt'){
+      if(!cfg.adopt&&!await window.showInformationMessage('Включить учёт локальных навыков?',{modal:true,
+        detail:'Будут учтены пользовательские навыки в .agents/skills и .codex/skills вместе с agents/openai.yaml и поддерживаемыми текстовыми справками. Проверяйте содержимое. При синхронизации эти файлы и последующие правки получат другие ПК группы.'},'Включить'))return;
+      edit(store,c=>{c.adopt=!cfg.adopt;});
+    }else if(msg.type==='autoGroup'){
       if(cfg.auto){
         edit(store,c=>{c.auto=false;});
       }else{

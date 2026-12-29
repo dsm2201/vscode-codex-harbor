@@ -3,7 +3,7 @@ const vscode=require('vscode');
 const fs=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
-const {createStore,slug,alias,revision,evolve,render,digest,check}=require('./lib/store');
+const {createStore,slug,alias,revision,evolve,render,digest,check,packages}=require('./lib/store');
 const {group,cycle,scanLocal}=require('./lib/automation');
 const prefs=require('./lib/preferences');
 const {projectIndex,publish}=require('./lib/projectSkills');
@@ -62,7 +62,7 @@ function activate(context) {
     busy=true;
     try{
       const cfg=prefs.settings(store);
-      if(!force&&!cfg.auto&&!cfg.projects.some(p=>p.learn))return;
+      if(!force&&!cfg.auto&&!cfg.adopt&&!cfg.projects.some(p=>p.learn))return;
       const result=await cycle(store,{force,dirty});
       if(!result||disposed)return;
       recent=result.recent;
@@ -94,13 +94,13 @@ function activate(context) {
         if(msg.type==='create')return create();
         if(msg.type==='reload'){refresh();return;}
         if(msg.type==='run')return tick(true);
-        if(['autoGroup','interval','suggest','gitList','gitCompare','pin','mute','learn','preview','gitDoc','gitOpen','gitUpdate'].includes(msg.type)){
+        if(['adopt','autoGroup','interval','suggest','gitList','gitCompare','pin','mute','learn','preview','gitDoc','gitOpen','gitUpdate'].includes(msg.type)){
           if(!msg.type.startsWith('git')&&msg.type!=='preview')check(!busy,'Идёт обмен');
           await control.handle(msg,()=>{
             if(msg.type==='autoGroup')recent=undefined;
             refresh();
           });
-          if(['learn','pin'].includes(msg.type))localRefresh();
+          if(['adopt','learn','pin'].includes(msg.type))localRefresh();
           return;
         }
         const id=slug(msg.id);
@@ -130,15 +130,17 @@ function activate(context) {
   }
   function uriFor(device,item) {
     const uri=Uri.from({scheme:'scs-preview',path:'/'+device+'/'+item.id+'.md',query:digest(item)});
-    virtual.set(uri.toString(),render(item));
+    virtual.set(uri.toString(),item.files?packages.preview(item.files):render(item));
     return uri;
   }
   async function compare(id,peer){
     const remote=recent?.snapshots.find(s=>s.device===peer)?.entries[id];
     check(remote,'Сначала проверьте связь с выбранным компьютером');
     const left=uriFor(peer,remote);
-    if(store.current(id).text===null)return window.showTextDocument(left);
-    return commands.executeCommand('vscode.diff',left,Uri.file(store.skillFile(id)),peer+' ↔ '+store.config().device+' · '+id);
+    const local=store.current(id);
+    if(local.text===null)return window.showTextDocument(left);
+    const right=local.files?uriFor(store.config().device,{...local.item,files:local.files}):Uri.file(store.skillFile(id));
+    return commands.executeCommand('vscode.diff',left,right,peer+' ↔ '+store.config().device+' · '+id);
   }
   async function settings(){
     check(!busy,'Дождитесь окончания синхронизации');
@@ -177,8 +179,8 @@ function activate(context) {
     check(!busy,'Идёт обмен');
     const local=store.current(id);
     check(local.item,'На этом компьютере нет версии для редактирования');
-    const doc=workspace.textDocuments.find(d=>d.uri.fsPath===store.skillFile(id));
-    check(!doc?.isDirty,'Сначала сохраните файл в редакторе');
+    const changed=()=>dirty(store.skillFile(id))||local.files?.some(f=>dirty(path.join(path.dirname(store.skillFile(id)),f.name)));
+    check(!changed(),'Сначала сохраните файлы в редакторе');
     const others=[];
     if(merge){
       check(recent?.conflicts.some(c=>c.id===id&&c.reason==='fork'),'Сначала проверьте устройства');
@@ -189,8 +191,8 @@ function activate(context) {
         others.push(r);names.push(s.device);
       }
       check(others.length,'Нет версий для объединения');
-      const answer=await window.showWarningMessage('Использовать текущий локальный текст как результат объединения?',
-        {modal:true,detail:'Проверьте сравнение с '+names.join(', ')+'. После следующей синхронизации этот текст заменит расходящиеся версии. Прежние версии останутся в истории на соответствующих ПК.'},'Использовать локальный текст');
+      const answer=await window.showWarningMessage('Использовать локальные файлы как результат объединения?',
+        {modal:true,detail:'Проверьте сравнение с '+names.join(', ')+'. После следующей синхронизации локальная версия заменит расходящиеся версии со всеми вложениями. Прежние версии останутся в истории на соответствующих ПК.'},'Использовать локальную версию');
       if(!answer)return;
     }
     const note=await window.showInputBox({title:'Что изменилось в навыке '+id+'?',prompt:'Эта строка появится в журнале на всех устройствах.'});
@@ -198,7 +200,9 @@ function activate(context) {
     const suggestion=evolve({...local.item},store.config().device,note,local.item,others);
     const version=await window.showInputBox({title:'Версия навыка',value:revision(suggestion).version});
     if(!version)return;
-    check(local.text===store.current(id).text,'Файл изменился в процессе. Проверьте его заново');
+    const latest=store.current(id);
+    check(!changed()&&local.text===latest.text&&digest(local.files||[])===digest(latest.files||[])&&
+      digest(local.item)===digest(latest.item),'Файлы изменились в процессе. Проверьте их заново');
     store.capture(id,note,version,others);store.index();recent=undefined;refresh(id);
   }
   async function scan(write){
@@ -244,7 +248,7 @@ function activate(context) {
         const previous=store.local('harbor-status');
         if(!previous?.lease&&digest(previous?.issues||[])!==digest(local.issues)){
           store.writeLocal('harbor-status',{...previous,issues:local.issues},previous);
-          if(local.issues.length)void window.showWarningMessage('Harbor · проверьте раздел решений в «Навыках»');
+          if(local.issues.length)void window.showWarningMessage('Harbor · проверьте предупреждения в «Навыках»');
         }
         refresh();
       }
@@ -252,11 +256,17 @@ function activate(context) {
     },1200);
   }
   keep(workspace.onDidSaveTextDocument(guard(doc=>{
-    if(doc.uri.fsPath.startsWith(store.root+path.sep) && path.basename(doc.uri.fsPath)==='SKILL.md')refresh();
-    if(path.basename(doc.uri.fsPath)==='PROJECT_CONTEXT.md')localRefresh();
+    const file=doc.uri.fsPath;
+    if([store.root,store.fallback].some(root=>{
+      const rel=path.relative(root,file);
+      return rel&&!path.isAbsolute(rel)&&rel.split(path.sep)[0]!=='..';
+    })||path.basename(file)==='PROJECT_CONTEXT.md')localRefresh();
   })));
   if(workspace.createFileSystemWatcher&&vscode.RelativePattern){
-    const files=workspace.createFileSystemWatcher(new vscode.RelativePattern(store.root,'*/SKILL.md'));
+    for(const root of [store.root,store.fallback]){
+      const files=workspace.createFileSystemWatcher(new vscode.RelativePattern(root,'*/**/*'));
+      keep(files,files.onDidCreate(localRefresh),files.onDidChange(localRefresh),files.onDidDelete(localRefresh));
+    }
     let timer;
     const schedule=()=>{clearTimeout(timer);timer=setTimeout(updateProjects,600);};
     for(const root of require('./lib/projectSkills').defaultRoots()){
@@ -264,7 +274,7 @@ function activate(context) {
       const rules=workspace.createFileSystemWatcher(new vscode.RelativePattern(root,'{*,*/*,*/*/*}/{AGENTS,HANDOFF,PROJECT_CONTEXT}.md'));
       keep(rules,rules.onDidCreate(localRefresh),rules.onDidChange(localRefresh),rules.onDidDelete(schedule));
     }
-    keep(files,files.onDidCreate(schedule),files.onDidChange(schedule),files.onDidDelete(schedule),{dispose(){clearTimeout(timer);}});
+    keep({dispose(){clearTimeout(timer);}});
   }
   keep(commands.registerCommand('shareCodexSkills.projectMap',async()=>{
     const items=updateProjects();
