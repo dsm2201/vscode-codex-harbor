@@ -29,12 +29,7 @@ test("cold start waits for a replacement bundled CLI when the old installation i
   const reading = readNativeRegistry(root, { waitMs: 1000, pollMs: 5 });
   const next = { ...old, cliFallback: path.join(root, "codex.exe") };
   await fs.writeFile(next.cliFallback, "");
-  const staging = path.join(root, "pending.json");
-  await fs.writeFile(staging, JSON.stringify(next));
-  for(let n=0;;n++){
-    try{await fs.rename(staging,file);break;}
-    catch(e){if(n>=30||!["EBUSY","EPERM"].includes(e.code))throw e;await new Promise(r=>setTimeout(r,10));}
-  }
+  await require("../dist/fsUtils").writeJsonAtomic(file, next);
   assert.deepEqual(await reading, next);
 
   await fs.writeFile(file, JSON.stringify(old));

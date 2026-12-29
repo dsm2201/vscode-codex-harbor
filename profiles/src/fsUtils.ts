@@ -15,7 +15,15 @@ export async function writeFileAtomic(filePath: string, content: string | Buffer
   try {
     try { await temporaryFile.writeFile(content); }
     finally { await temporaryFile.close(); }
-    await fs.rename(tempPath, filePath);
+    // A Windows reader can briefly block replacement. Keep the existing file intact.
+    for (let attempt = 0; ; attempt++) {
+      try { await fs.rename(tempPath, filePath); break; }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (process.platform !== "win32" || attempt >= 5 || !["EPERM", "EBUSY", "EACCES"].includes(code || "")) throw error;
+        await new Promise(resolve => setTimeout(resolve, 10 * (2 ** attempt)));
+      }
+    }
     await fs.chmod(filePath, mode).catch(() => undefined);
   } catch (error) {
     await fs.unlink(tempPath).catch(() => undefined);
