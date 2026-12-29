@@ -68,7 +68,10 @@ async function release(){
     const exec=(cmd,args)=>execFileSync(cmd,args,{cwd:root,windowsHide:true,stdio:"inherit"});
     if(!process.env.npm_execpath)throw Error("Use npm run release");
     if(!resume)exec(process.execPath,[process.env.npm_execpath,"run","build"]);
-    exec(process.execPath,[process.env.npm_execpath,"test"]);
+    // The Windows launcher tests start several child processes per fixture.
+    const testArgs=require("../package.json").scripts.test.split(" ");
+    assert.deepEqual(testArgs.slice(0,2),["node","--test"]);
+    exec(process.execPath,["--test","--test-concurrency=4",...testArgs.slice(2)]);
     exec(process.execPath,["scripts/audit.js"]);
     if(!resume)exec(path.join(process.env.SystemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe"),["-NoProfile","-NonInteractive","-File",path.join(root,"scripts/sign.ps1")]);
     const bytes=fs.readFileSync(path.join(dir,file)),sig=fs.readFileSync(path.join(dir,file+".sig"));
