@@ -28,6 +28,15 @@ Hover over the Desk context meter to see the last recorded usage, compaction cou
 
 Codex can compact a conversation repeatedly. By default, Harbor waits until two consecutive compactions at the same window size each leave at least 80% in use, then starts a new chat after the reply. A lower result resets the sequence. This is a Harbor heuristic. To wait for a terminal context overflow, choose **Только при исчерпании** in **Обзор**. That error also triggers handoff in the default mode. **Выкл.** disables monitoring. Changes take effect when the window restarts.
 
+## Moving work between PCs
+
+Open **Harbor → Задачи** (Tasks) to see chats by computer, approval requests, available context readings and the project location. Opening a chat or RDP window keeps its current Codex host. Wait for a completed turn and an empty queue, save your files and choose **Перенести** (Move). You can change the Codex PC, copy the project to another machine, or do both. **Обменять** (Swap) exchanges two chats and lets you choose where to keep each project.
+
+- A new Codex thread receives the title and visible text of the current conversation, up to 3 MiB and 3,000 turns. Recent turns supply up to 64k characters of model context. Older versions, attachments, tool output and accounts stay at the source. No model request is sent during migration.
+- Working files are copied to a new directory up to 1 GiB and 20,000 files. Git metadata, ignored untracked files, dependency folders, common key files, .env and local databases are excluded. Check the file list and review conversation text for sensitive information before confirming. Data passes through the initiating PC. You may need to restore dependencies, local configuration and Git separately.
+- For remote files, configure direct SSH with port forwarding from the Codex machine to the project machine. Update Harbor and Codex on all participants. A restricted card-only connection cannot run this mode. Open remote projects through Harbor. Message queuing is disabled for these chats.
+- Both continuations are checked before archiving the originals. You can turn archiving off under **Обзор**. The original project folders and any published copies are retained. If the connection drops, check the migration log on the initiating PC with **Сверить с Codex**. Verify the archive state, recent messages and files before retrying.
+
 ## Updates
 
 The download icon opens release notes and the update action. Harbor checks GitHub Releases every 12 hours. Automatic installation is opt-in. The extension verifies signed packages before requesting installation from VS Code. Reload the window after active tasks finish.

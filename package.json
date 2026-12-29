@@ -3,7 +3,7 @@
   "displayName": "Codex Harbor",
   "description": "Accounts, chat history, project skills and multi-PC workspaces for Codex in VS Code on Windows x64.",
   "publisher": "dsm2201",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "author": "dsm2201",
   "repository": {
     "type": "git",
@@ -214,6 +214,17 @@
         "icon": "$(multiple-windows)"
       },
       {
+        "command": "codexHandoff.tasks",
+        "category": "Codex Harbor",
+        "title": "Задачи и перенос чатов на другой ПК"
+      },
+      {
+        "command": "codexHandoff.migrate",
+        "category": "Codex Harbor",
+        "title": "Перенести чат на другой ПК",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
         "command": "codexHandoff.projects",
         "category": "Codex Harbor",
         "title": "Проекты и восстановление",
@@ -372,6 +383,13 @@
       }
     ],
     "menus": {
+      "editor/title/context": [
+        {
+          "command": "codexHandoff.migrate",
+          "when": "codexHandoff.inDesk && resourceScheme == openai-codex",
+          "group": "harbor@1"
+        }
+      ],
       "editor/title": [
         {
           "command": "codexHandoff.screen",

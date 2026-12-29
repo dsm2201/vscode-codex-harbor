@@ -76,6 +76,40 @@ function prepare({root,user,extensions,dir}){
         },100);
     }
     fs.appendFileSync(path.join(copy,"ui/desk.home.js"),"\n("+click.toString()+")();");
+    // Exercise the new page through its real controller, using two inert peers.
+    function fakePeers(root){
+        const threads=JSON.parse(fs.readFileSync(path.join(root,"threads")));
+        module.exports.Bridge=class{
+            constructor(spec){this.spec=spec;}
+            async open(){this.connected=true;}
+            disconnect(){this.connected=false;}
+            async call(method,p){
+                if(method!=="handoff/move"||p.op!=="board")throw Error("Read-only fixture");
+                const machine=this.spec.id;
+                const rows=threads.slice(machine==="local"?0:2,machine==="local"?2:5).map((t,i)=>({
+                    ...t,project:{machine:i?machine:"remote",user:"demo",name:"Remote",cwd:t.project},
+                    state:i?"done":machine==="local"?"working":"waiting",running:!i,percent:i?12:42
+                }));
+                return {value:{protocol:1,machine,user:"demo",roots:[],rows}};
+            }
+        };
+    }
+    fs.appendFileSync(path.join(copy,"desk/connections.js"),"\n;("+fakePeers.toString()+")("+JSON.stringify(root)+");");
+    function testPage(){
+        const timer=setInterval(()=>{
+            const list=document.getElementById("list"),box=document.getElementById("active");
+            if(!list||list.querySelectorAll("article").length!==5||!list.textContent.includes("SSH · Remote")||
+                !list.textContent.includes("42%")||!list.textContent.includes("Ждёт ответа")||
+                list.querySelectorAll('[data-key$="/swap"]').length!==3)return;
+            clearInterval(timer);box.click();
+            if(list.querySelectorAll("article").length!==2)return;
+            box.click();window.harborApi.postMessage({type:"fixtureOK"});
+        },100);
+    }
+    fs.appendFileSync(path.join(copy,"ui/tasks.js"),"\n("+testPage.toString()+")();");
+    const board=path.join(copy,"lib/taskBoard.js");
+    fs.writeFileSync(board,fs.readFileSync(board,"utf8").replace("async function action(m){",
+        'async function action(m){if(m.type==="fixtureOK")return fs.writeFileSync('+JSON.stringify(path.join(root,"tasksOK"))+',"ok");'));
     return file;
 }
 function activate(ctx,{root,report,done,workspace}){
@@ -126,6 +160,9 @@ function activate(ctx,{root,report,done,workspace}){
                 assert.equal(win.tabGroups.all.length,1);
             }
             fs.writeFileSync(report+2,"ok");await wait(()=>fs.existsSync(done+2));
+            await run("codexHandoff.tasks");
+            await wait(()=>fs.existsSync(path.join(root,"tasksOK")));
+            fs.writeFileSync(report+3,"ok");await wait(()=>fs.existsSync(done+3));
         }catch(e){fs.writeFileSync(report,e.stack);}
         finally{await run("workbench.action.closeWindow");}
     },30);

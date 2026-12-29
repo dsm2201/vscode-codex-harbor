@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-@nonce@'; style-src 'nonce-@nonce@'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Задачи</title><style nonce="@nonce@">@css@</style>
+</head><body>
+<main id="harbor-main" class="tasks">
+    <div class="top"><div><div class="eyebrow" id="count">Подключаю компьютеры…</div><h1>Задачи</h1></div>
+        <button id="refresh" class="minor">Обновить</button></div>
+    <p>Откройте чат или перенесите его на другой компьютер. Для обмена выберите один из двух завершённых чатов.</p>
+    <div class="controls">
+        <input type="search" id="search" placeholder="Поиск по чатам и проектам" aria-label="Поиск по чатам и проектам">
+        <label><input type="checkbox" id="active"> Только активные</label>
+    </div>
+    <div role="status" id="notice"></div>
+    <details id="history" hidden><summary>Журнал переносов</summary><div id="events"></div></details>
+    <div id="list"></div>
+</main>
+<script nonce="@nonce@">@js@</script>
+</body></html>

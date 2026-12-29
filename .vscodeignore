@@ -32,6 +32,7 @@
 
 !assets/harbor.png
 !ui/harbor.*
+!ui/tasks.*
 !profiles/LICENSE
 !profiles/bin/**
 !profiles/dist/*.js

@@ -63,7 +63,7 @@ async function wait(i){
  let id=0;
  const send=(method,params)=>new Promise((resolve,reject)=>{const ticket=++id;ws.onmessage=({data})=>{const m=JSON.parse(data);if(m.id===ticket)m.error?reject(m.error):resolve(m.result)};ws.send(JSON.stringify({id:ticket,method,params}))});
  await send("Emulation.setDeviceMetricsOverride",{width:840,height:940,deviceScaleFactor:1,mobile:false});
- for(let i=0;i<(chats?3:7);i++){
+ for(let i=0;i<(chats?4:7);i++){
     await wait(i);
     if(i===6||chats&&i===1)await send("Emulation.setDeviceMetricsOverride",{width:525,height:770,deviceScaleFactor:1,mobile:false});
     await sleep(475);
