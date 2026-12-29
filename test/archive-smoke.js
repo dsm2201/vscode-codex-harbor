@@ -4,6 +4,9 @@ const fs=require("node:fs"),path=require("node:path"),http=require("node:http"),
 const assert=require("node:assert/strict");
 const {Engine}=require("../lib/deskRuntime");
 const {Owner}=require("../lib/deskHost");
+const {versionPage,conversation}=require("../lib/versionReader");
+const {families,organize}=require("../lib/threadHistory");
+const {row:toRow}=require("../lib/deskCatalog");
 const {once}=require("node:events");
 const exe=process.argv[2];
 const limit=process.argv.includes("--limit"),manual=process.argv.includes("--manual");
@@ -142,6 +145,28 @@ async function run(){
         assert.ok(messages.some(m=>m.method==="thread/archived"&&m.params.threadId===threadId));
         assert.equal(requests,originalRequests+1);
         console.log({localResponses:requests,active:1,archived:1});
+        const dir=owner.memory.dir,active=toRow(result.thread,"local");
+        active.family=families(dir,[active])[next];
+        assert.ok(active.family.current);
+        const older=await versionPage(call,[active],dir,t=>toRow(t,"local"),()=>{});
+        const previous=organize([active,...older]).find(t=>t.prior);
+        assert.equal(previous?.id,threadId);
+        assert.ok(previous.leftAt&&previous.archived);
+        const browse=restore=>conversation(call,previous,null,restore,dir,()=>{},(a,b)=>a===b);
+        const page=await browse(false);
+        assert.ok(page.messages.some(m=>m.text==="QA answer"));
+        assert.deepEqual(await list(true),[threadId]);
+        await browse(true);
+        assert.deepEqual(await list(true),[]);
+        assert.equal(requests,originalRequests+1);
+        assert.ok(families(dir,[active])[next].current);
+        await call("thread/resume",{threadId,excludeTurns:true});
+        watch(t);
+        assert.ok(families(dir,[active])[next].current);
+        await call("turn/start",{threadId,cwd,input:[{type:"text",text:"QA again",text_elements:[]}],sandboxPolicy:{type:"readOnly",networkAccess:false}});
+        await waitFor(()=>families(dir,[active])[next].leftAt&&owner.memory.rows.get(threadId).status==="готово");
+        assert.ok(families(dir,[t])[threadId].current);
+        console.log("CLI preview, restore, resume, switch on new user message OK");
     }finally{
         const closed=once(engine.child,"close");
         engine.stop();

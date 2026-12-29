@@ -153,7 +153,7 @@ class Bridge extends EventEmitter {
       if (m.error) task.reject(rpcError(m.error))
       else task.resolve(m.result)
     })
-    this.ready = this.call('initialize',{clientInfo:{name:'handoff_desk',title:'Handoff Desk',version:'0.1.0'},
+    this.ready = this.call('initialize',{clientInfo:{name:'handoff_desk',title:'Codex Harbor',version:'0.1.0'},
       capabilities:{experimentalApi:true}},this.spec.durable?32000:22000).then(()=>{
       if (this.child!==proc) throw Error('Подключение сменилось.')
       this.write({method:'initialized'})

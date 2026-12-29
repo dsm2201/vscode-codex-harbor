@@ -33,4 +33,19 @@ h2:first-child{margin-top:0}
 .project{grid-column:1}
 time{grid-area:1/2;justify-self:end}
 #more{margin:12px auto;color:var(--vscode-textLink-foreground)}
+.entry{display:flex;align-items:center;gap:6px}
+.entry .row{min-width:0;flex:1}
+.entry .project:last-child{grid-column:1/-1;white-space:normal;text-align:left}
+.versions{border:1px solid var(--line);font-size:.92em;color:var(--muted)}
+.versions span{font-size:1.45em;line-height:1}
+#scope{justify-content:flex-start;max-width:100%;margin-top:8px;color:var(--vscode-textLink-foreground);text-align:left;overflow-wrap:anywhere}
+#preview .top{justify-content:space-between}
+#preview h3{margin:8px 0 4px;overflow-wrap:anywhere;max-height:4em;overflow:auto}
+#when,#earlier{color:var(--muted)}
+#resume{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
+#resume:hover{background:var(--vscode-button-hoverBackground);color:var(--vscode-button-foreground)}
+#earlier{margin:8px auto}
+.message{padding:14px 6px;border-top:1px solid var(--line);line-height:1.55}
+.message b{display:block;color:var(--vscode-textLink-foreground);margin-bottom:6px}
+.message div{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 @media(max-width:390px){body{padding:0 8px 16px}.top{gap:0}.row{padding:8px 6px;gap:2px 6px}h1{font-size:1.3em}button{padding:4px 6px}}

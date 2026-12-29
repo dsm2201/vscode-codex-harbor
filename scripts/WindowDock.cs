@@ -201,7 +201,7 @@ partial class Dock {
   EnumWindows((h,k)=>{
    if(!IsWindowVisible(h)||PID(h)!=pid)return true;
    string c=Kind(h);
-   if(editor?c.StartsWith("Chrome_WidgetWin")&&Title(h).Contains("Handoff Desk"):c=="TscShellContainerClass"){result=h;return false;}
+   if(editor?c.StartsWith("Chrome_WidgetWin")&&HarborWindow(h):c=="TscShellContainerClass"){result=h;return false;}
    return true;},IntPtr.Zero);return result;
  }
  void Start(int[] selected){
@@ -219,7 +219,7 @@ partial class Dock {
     if(selected[i]>0)win[i]=Find(selected[i],i==0);
    }
    if(win.All(h=>h!=IntPtr.Zero))break;
-   if(DateTime.UtcNow>until)throw new Exception("Не найдены три окна. Проверьте вход в RDP и откройте Handoff Desk.");
+   if(DateTime.UtcNow>until)throw new Exception("Не найдены три окна. Проверьте вход в RDP и откройте Codex Harbor.");
    Thread.Sleep(400);
   }
   Array.Copy(selected,ids,3);
@@ -238,7 +238,7 @@ partial class Dock {
   menu.Items.Add("Открыть и выровнять удалённые чаты",null,(s,e)=>ResetFit());
   menu.Items.Add("Три равные части",null,(s,e)=>Rejoin(true));
   menu.Items.Add("Открепить окна и выйти",null,(s,e)=>Application.ExitThread());
-  tray.Icon=SystemIcons.Application;tray.Text="Handoff · "+String.Join(" + ",labels);tray.ContextMenuStrip=menu;
+  tray.Icon=SystemIcons.Application;tray.Text="Harbor · "+String.Join(" + ",labels);tray.ContextMenuStrip=menu;
   tray.DoubleClick+=(s,e)=>Rejoin(false);tray.Visible=true;
   callback=Moved;hook=SetWinEventHook(10,11,IntPtr.Zero,callback,0,0,2);
   if(hook==IntPtr.Zero)throw new Exception("Не удалось включить совместное перемещение окон.");
@@ -250,6 +250,7 @@ partial class Dock {
   }
  }
  static int Test(){
+  if(!HarborTitle("Codex Harbor · Chats")||!HarborTitle("Handoff Desk · Chats")||HarborTitle("file · Codex Harbor")||HarborTitle("Codex Harbor"))return 10;
   if(!ValidPeer("PC-A")||!ValidPeer("PC-C")||!ValidPeer("PC-B")||ValidPeer("localhost")||ValidPeer("PC-B -v"))return 7;
   if(Guest(new[]{"--fit","", "0","0","640","480"})!=21)return 8;
   if(!ValidLaunch(Guid.NewGuid().ToString("N"))||ValidLaunch("bad")||ValidLaunch(new string('f',32)+";"))return 9;
@@ -266,11 +267,12 @@ partial class Dock {
   SetProcessDpiAwarenessContext(new IntPtr(-4));
   if(args.Length>0&&args[0]=="--fit"){try{return Guest(args);}catch(Exception e){Log(e.GetType().Name);return 28;}}
   if(args.Length==1&&args[0]=="--test")return Test();
+  if(args.Length==1&&args[0]=="--prepare-title"){PrepareTitle();return 0;}
   bool first;
   using(var guard=new Mutex(true,@"Local\HandoffWindowDock",out first)){
    if(!first)return 0;
-   try{Application.EnableVisualStyles();if(args.Length!=3)throw new Exception("Откройте ярлык Handoff.");new Dock().Start(args.Select(int.Parse).ToArray());return 0;}
-   catch(Exception e){Log(e.Message);MessageBox.Show(e.Message,"Handoff");return 1;}
+   try{Application.EnableVisualStyles();if(args.Length!=3)throw new Exception("Откройте ярлык Codex Harbor.");new Dock().Start(args.Select(int.Parse).ToArray());return 0;}
+   catch(Exception e){Log(e.Message);MessageBox.Show(e.Message,"Codex Harbor");return 1;}
   }
  }
 }

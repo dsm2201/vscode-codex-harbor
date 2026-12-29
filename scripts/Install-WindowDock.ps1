@@ -8,13 +8,19 @@ $script=Join-Path $PSScriptRoot 'Start-WindowDock.ps1'
 & $script -Peers $Peers -CheckOnly
 $title='VS Code + '+($names -join ' + ')
 $desktop=[Environment]::GetFolderPath('Desktop')
-$link=Join-Path $desktop ("Handoff — "+$title+".lnk")
+$link=Join-Path $desktop ("Codex Harbor — "+$title+".lnk")
 $shell=New-Object -ComObject WScript.Shell
-$existing=@(Get-ChildItem -LiteralPath $desktop -Filter 'Handoff *.lnk' -File | Where-Object {
+$existing=@(Get-ChildItem -LiteralPath $desktop -Filter '*.lnk' -File | Where-Object {
+ $_.Name -match '^(Handoff |Codex Harbor )' -and
  $shell.CreateShortcut($_.FullName).Arguments.IndexOf(('-File "'+$d+'\Start-WindowDock.ps1"'),[StringComparison]::OrdinalIgnoreCase) -ge 0
 })
 if($existing.Count -gt 1){throw 'Найдено несколько ярлыков WindowDock.'}
-if($existing.Count -eq 1){$link=$existing[0].FullName}
+if($existing.Count -eq 1){
+ if($existing[0].BaseName -in @("Handoff — $title","Handoff - $title")){
+  if(Test-Path -LiteralPath $link){throw 'Это имя ярлыка уже занято.'}
+  Rename-Item -LiteralPath $existing[0].FullName -NewName (Split-Path $link -Leaf)
+ }else{$link=$existing[0].FullName}
+}
 elseif(Test-Path -LiteralPath $link){throw 'Это имя ярлыка уже занято.'}
 New-Item $d -ItemType Directory -Force|Out-Null
 $exe=Join-Path $d 'WindowDock.exe'

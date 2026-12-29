@@ -3,7 +3,7 @@
   "displayName": "Codex Harbor",
   "description": "Accounts, chat history, project skills and multi-PC workspaces for Codex in VS Code on Windows x64.",
   "publisher": "dsm2201",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "author": "dsm2201",
   "repository": {
     "type": "git",
@@ -60,7 +60,7 @@
             "type": "boolean",
             "default": true,
             "scope": "application",
-            "description": "Уведомления Windows о запросах, завершении, ошибках и потере связи, когда окно Handoff Desk не в фокусе."
+            "description": "Уведомления Windows о запросах, завершении, ошибках и потере связи, когда окно Codex Harbor не в фокусе."
           },
           "codexHandoff.openOnStartup": {
             "type": "boolean",
@@ -95,13 +95,13 @@
             "type": "boolean",
             "default": true,
             "scope": "application",
-            "description": "Уведомлять, когда чат Handoff Desk ждёт подтверждения или ответа. Индикатор в строке состояния остаётся видимым."
+            "description": "Уведомлять, когда чат Codex Harbor ждёт подтверждения или ответа. Индикатор в строке состояния остаётся видимым."
           },
           "codexHandoff.sessionAlerts": {
             "type": "boolean",
             "default": true,
             "scope": "application",
-            "description": "Показывать уведомления при блокировке, выходе или потере связи с открытым в Handoff Desk компьютером."
+            "description": "Показывать уведомления при блокировке, выходе или потере связи с открытым в Codex Harbor компьютером."
           }
         }
       },

@@ -93,6 +93,50 @@ test("wrong profile, lost focus or an unavailable chat keep the chooser and do n
         assert.equal(v.tabs.length,0);assert.equal(v.selection.length,0);
     }
 });
+test("archive preview and back are read-only, only an explicit continuation can restore and open a tab",async()=>{
+    const v=fixture(()=>({})),{catalog,h}=v.state;
+    const group="a".repeat(64),id=randomUUID(),old={...thread,id,archived:true,family:{depth:0,group,leftAt:1712345678000}};
+    catalog.home=async(spec,cursor,publish)=>{
+        publish({data:[{...thread,family:{depth:1,group}}],next:"page2"},profile);
+        publish({data:[old]},profile);
+    };
+    const reads=[];
+    catalog.version=async(spec,p,t,cursor,restore=false)=>{
+        assert.equal(spec,h.spec);assert.equal(p,profile);assert.equal(t.id,id);
+        reads.push([cursor,restore]);
+        return {messages:[{user:false,text:"Hello"}],next:cursor?null:"earlier"};
+    };
+    catalog.verify=async([t])=>{assert.equal(t.archived,false);};
+    await v.view.load();
+    assert.equal(h.data.find(t=>t.id===thread.id).versions,1);assert.equal(h.next,"page2");
+    const click=type=>v.view.handle({type,id});
+    await click("resume");assert.equal(reads.length,0);
+    await click("direct");await click("earlier");await click("earlier");
+    await click("back");await click("resume");assert.equal(v.tabs.length,0);
+    assert.deepEqual(reads,[[null,false],["earlier",false]]);
+    await click("direct");
+    await click("resume");
+    assert.deepEqual(reads.at(-1),[null,true]);assert.deepEqual(v.tabs,[[id,1]]);
+    assert.equal(reads.filter(r=>r[1]).length,1);
+});
+test("profile changes and loss of focus during preview cannot reveal or restore a previous version",async()=>{
+    for(const mode of ["profile","focus","closed"]){
+        const v=fixture(()=>({})),{catalog,h}=v.state;
+        await v.view.load();
+        h.data[0].prior=true;h.data[0].archived=true;
+        let calls=0;
+        catalog.version=async()=>{
+            calls++;
+            if(mode==="profile")h.spec.profile=()=>({...profile,id:"another"});
+            if(mode==="focus")v.panel.active=false;
+            if(mode==="closed")v.state.live=false;
+            return {messages:[{text:"private"}]};
+        };
+        for(const type of ["direct","resume"])await v.view.handle({type,id:thread.id});
+        assert.equal(calls,1);assert.equal(v.tabs.length,0);
+        assert.equal(v.messages.some(m=>m.type==="version"),false);
+    }
+});
 test("device flow only offered on explicit sign-out or a credential rejection",async()=>{
     for(const message of ["request expired","cursor token expired","authentication timeout","SSH publickey authentication failed","429 please sign in",
         "usage limit reached","403 forbidden","502 network","connection reset","thread not found","401 unauthorized","refresh_token_revoked","authentication required"]){

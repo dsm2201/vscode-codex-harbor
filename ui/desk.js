@@ -58,7 +58,9 @@ function list(s,node){
         b.title=other?"Уже открыт в соседней колонке":t.title+"\n"+t.cwd;
         b.setAttribute("aria-pressed",String(t.id===s.id));
         const when=t.updatedAt?new Date(t.updatedAt*1000).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"";
-        b.append(el("strong","",t.title),el("small","",[t.prior?"Прежний":"",t.project,when].filter(Boolean).join(" · ")));
+        const stamp=t.leftAt||t.lastActive;
+        const label=t.prior&&stamp?(t.leftAt?"В прежних с ":"Последняя активность · ")+new Date(stamp).toLocaleString("ru-RU",{dateStyle:"short",timeStyle:"short"}):when;
+        b.append(el("strong","",t.prior?t.original||t.title:t.title),el("small","",[t.project,label].filter(Boolean).join(" · ")));
         node.append(b);
     }
     if(!h.error&&!found)node.append(el("div","empty",s.search?"Ничего не найдено":"На этом ПК пока нет чатов"));

@@ -8,7 +8,7 @@
   "rules":"Project command approval rules",
   "attention":"Go to a chat waiting for input",
   "chatAccount":"Chat account, model and limits",
-  "desktop": "Open Handoff Desk",
+  "desktop": "Open Codex Harbor chats",
   "pick": "Choose a chat for this column",
   "columns": "Columns",
   "panels": "Panels",
@@ -17,5 +17,5 @@
   "about": "About and updates",
   "status": "Account and connection diagnostics",
   "setup": "Set up computers (Russian)",
-  "legacy": "Open laptop chats (legacy window)"
+  "legacy": "Open chats in Codex Harbor"
 }

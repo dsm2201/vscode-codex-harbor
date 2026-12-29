@@ -52,12 +52,12 @@ internal sealed class HandoffView : Form {
     readonly ComboBox display=new ComboBox();
     volatile int monitor;
     HandoffView(){
-        Text="Handoff Desk";TopMost=true;FormBorderStyle=FormBorderStyle.FixedToolWindow;
+        Text="Codex Harbor";TopMost=true;FormBorderStyle=FormBorderStyle.FixedToolWindow;
         StartPosition=FormStartPosition.CenterScreen;
         ClientSize=new Size(500,166);BackColor=Color.FromArgb(25,33,45);ForeColor=Color.White;
         Font=new Font("Segoe UI",10);
         caption.SetBounds(14,8,470,60);
-        caption.Text="Handoff запрашивает просмотр экрана. Будут видны все окна на выбранном мониторе. Управление выключено.";
+        caption.Text="Codex Harbor запрашивает просмотр экрана. Будут видны все окна на выбранном мониторе. Управление выключено.";
         display.SetBounds(14,73,468,32);display.DropDownStyle=ComboBoxStyle.DropDownList;
         foreach(var s in Screen.AllScreens)display.Items.Add(s.DeviceName+"   "+s.Bounds.Width+" × "+s.Bounds.Height);
         display.SelectedIndexChanged+=(a,b)=>{monitor=display.SelectedIndex;};
@@ -70,7 +70,7 @@ internal sealed class HandoffView : Form {
         stop.Click+=(a,b)=>Close();
         allow.Click+=(a,b)=>{
             allow.Hide();display.Hide();stop.Text="Стоп";stop.SetBounds(222,5,92,34);
-            caption.SetBounds(10,11,205,28);caption.Text="● Идёт показ · Handoff";
+            caption.SetBounds(10,11,205,28);caption.Text="● Идёт показ · Codex Harbor";
             ClientSize=new Size(320,45);var r=Screen.AllScreens[monitor].WorkingArea;
             Location=new Point(r.Right-Width-12,r.Top+12);
             approved=true;
@@ -109,7 +109,7 @@ internal sealed class HandoffView : Form {
                 args[1]=="offline"?"Нет связи с Codex":"Проверь ошибку в чате";
             using(var icon=new NotifyIcon()){
                 icon.Icon=SystemIcons.Information;icon.Visible=true;
-                icon.ShowBalloonTip(4500,"Handoff Desk · "+args[2],message,ToolTipIcon.Info);
+                icon.ShowBalloonTip(4500,"Codex Harbor · "+args[2],message,ToolTipIcon.Info);
                 var timer=new System.Windows.Forms.Timer(){Interval=5500};
                 timer.Tick+=(a,b)=>{timer.Stop();Application.ExitThread();};
                 timer.Start();Application.Run();icon.Visible=false;

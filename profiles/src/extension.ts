@@ -1080,7 +1080,7 @@ export function activate(context: vscode.ExtensionContext, harbor: { page(id: st
   const configureNative = async () => {
     if (path.basename(nativeSettings(context).globalValue() || "").toLowerCase() === "codexhandoff.exe") {
       await installNativeLauncher(context, false);
-      void vscode.window.showInformationMessage("Запускатель профилей обновлён. Режим профилей можно выбрать в настройке Handoff Desk.");
+      void vscode.window.showInformationMessage("Запускатель профилей обновлён. Режим профилей можно выбрать в настройке Codex Harbor.");
       return;
     }
     if (await vscode.window.showInformationMessage("Подключить переключатель профилей к Codex?", {modal: true, detail: "Harbor сохранит прежнюю настройку запуска Codex. После завершения задач перезагрузите окно VS Code."}, "Подключить") !== "Подключить") return;

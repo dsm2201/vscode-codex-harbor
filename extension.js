@@ -233,7 +233,7 @@ async function activate(context) {
     context=Object.create(context,{harbor:{value:harbor}});
     if(process.platform==="win32"&&vscode.workspace.isTrusted){
         try{require("./lib/setup").refreshLauncher(context.globalStorageUri.fsPath,settings);}
-        catch{void vscode.window.showWarningMessage("Handoff Desk не смог обновить файлы запускателя. Проверьте диагностику Handoff.");}
+        catch{void vscode.window.showWarningMessage("Codex Harbor не смог обновить файлы запускателя. Проверьте диагностику Harbor.");}
     }
     let panel,importPlan;
     function open() {
@@ -253,19 +253,9 @@ async function activate(context) {
     }));
     if(vscode.workspace.getConfiguration("codexHandoff").get("openOnStartup")===true)open();
     context.subscriptions.push(vscode.commands.registerCommand("codexHandoff.setup",open));
-    // Keep the 0.2 command for existing key bindings. Never open another window at startup.
-    context.subscriptions.push(vscode.commands.registerCommand("codexHandoff.resume",()=>{
-        if(!process.env.LOCALAPPDATA||!vscode.workspace.isTrusted)return open();
-        const legacy=path.join(process.env.LOCALAPPDATA,"CodexHandoff","native");
-        const editor=path.join(legacy,"editor");
-        if(!fs.existsSync(path.join(editor,"User","settings.json")))return open();
-        const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;
-        const child=require("node:child_process").spawn(process.execPath,[
-            "--user-data-dir",editor,"--extensions-dir",path.join(legacy,"extensions"),"--new-window"
-        ],{detached:true,stdio:"ignore",windowsHide:true,env});
-        child.once("error",()=>vscode.window.showErrorMessage("Codex Handoff · Could not open the legacy window."));
-        child.unref();
-    }));
+    // Keep old key bindings, but never start the old standalone editor.
+    context.subscriptions.push(vscode.commands.registerCommand("codexHandoff.resume",()=>
+        vscode.commands.executeCommand("codexHandoff.desktop")));
     const health=require("./lib/healthPanel").activateHealth(vscode,context,ext,settings);
     require("./lib/nativeDesk").activateDesk(vscode,context,settings,health);
     await harbor.start();

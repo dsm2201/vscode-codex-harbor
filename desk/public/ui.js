@@ -68,7 +68,7 @@ async function call(action,args={},signal){
   }
   if(r.status===403){
     sessionStorage.removeItem('desk.session')
-    gate(location.protocol==='https:'?'Открой новый QR-код в Handoff Desk на компьютере.':'Для входа откройте ярлык Handoff Desk на рабочем столе этого ПК.')
+    gate(location.protocol==='https:'?'Открой новый QR-код в Codex Harbor на компьютере.':'Откройте раздел телефона в Codex Harbor на этом ПК.')
     throw Error('Сеанс закрыт.')
   }
   if(!r.ok)throw Error(v.error||'Ошибка запроса.')
@@ -87,7 +87,7 @@ dialog.addEventListener('click',e=>{if(e.target===dialog&&e.clientX<dialog.getBo
 function externalNotice(s,text){
   if(notifyOn&&window.Notification?.permission==='granted'&&(!document.hasFocus()||s.c.node.hidden)){
     try{
-      const n=new Notification(chats[s.i].host+' · Handoff Desk',{body:text,tag:s.host+'-'+s.i,icon:'/icon.svg'})
+      const n=new Notification(chats[s.i].host+' · Codex Harbor',{body:text,tag:s.host+'-'+s.i,icon:'/icon.svg'})
       n.onclick=()=>{window.focus();focus(s.i);n.close()}
     }catch{}
   }
@@ -663,7 +663,7 @@ function preferences(){
   const status=el('p','error')
   body.append(btn('Завершить работу Desk',async()=>{
     if(!confirm('Закрыть локальный сервер Desk и его подключения?'))return
-    try{await call('close');gate('Сервер остановлен. Для нового подключения откройте ярлык Handoff Desk.')}
+    try{await call('close');gate('Сервер остановлен. Для нового подключения откройте Codex Harbor.')}
     catch(e){if(active())status.textContent=e.message}
   }),status)
 }
@@ -705,7 +705,7 @@ async function init(){
     session=(await call('unlock',{grant})).session
     sessionStorage.setItem('desk.session',session)
   }
-  if(!session){gate(location.protocol==='https:'?'Подключи телефон через QR-код в Handoff Desk на компьютере.':'Откройте ярлык Handoff Desk на рабочем столе этого ПК. Он создаст защищённое подключение.');return}
+  if(!session){gate(location.protocol==='https:'?'Подключи телефон через QR-код в Codex Harbor на компьютере.':'Откройте Codex Harbor в VS Code на этом ПК. Он создаст защищённое подключение.');return}
   const info=await call('bootstrap')
   hosts=info.hosts
   mobile=!!info.mobile

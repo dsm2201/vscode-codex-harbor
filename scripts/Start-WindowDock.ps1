@@ -5,14 +5,14 @@ try{
  $names=@($Peers -split ',')
  if($names.Count -ne 2 -or $names[0] -eq $names[1] -or $names -contains 'localhost' -or @($names|Where-Object {$_ -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$'}).Count){throw 'Use two distinct RDP names in -Peers pc-a,pc-b.'}
  $session=(Get-Process -Id $PID).SessionId
- if(!$CheckOnly -and @(Get-Process HybridDesk,LayoutPreview,DeskWindows -ErrorAction SilentlyContinue|Where-Object SessionId -eq $session).Count){throw 'Закройте предыдущую панель Handoff перед запуском связки.'}
+ if(!$CheckOnly -and @(Get-Process HybridDesk,LayoutPreview,DeskWindows -ErrorAction SilentlyContinue|Where-Object SessionId -eq $session).Count){throw 'Закройте предыдущую панель перед запуском связки Codex Harbor.'}
  $running=@(Get-Process WindowDock -ErrorAction SilentlyContinue|Where-Object SessionId -eq $session).Count -gt 0
  if(!$CheckOnly -and !$running -and (Test-Path "$PSScriptRoot\WindowDock.next")){
   Move-Item -LiteralPath "$PSScriptRoot\WindowDock.next" -Destination "$PSScriptRoot\WindowDock.exe" -Force
  }
  $desktop=[Environment]::GetFolderPath('Desktop')
- $windows=@(Get-Process Code -ErrorAction SilentlyContinue|Where-Object {$_.SessionId -eq $session -and $_.MainWindowTitle -like '*Handoff Desk*'})
- if(!$CheckOnly -and $windows.Count -gt 1){throw 'Открыто несколько окон Handoff Desk. Оставьте одно.'}
+ $windows=@(Get-Process Code -ErrorAction SilentlyContinue|Where-Object {$_.SessionId -eq $session -and ($_.MainWindowTitle -like 'Handoff Desk*' -or $_.MainWindowTitle -like 'Codex Harbor ·*')})
+ if(!$CheckOnly -and $windows.Count -gt 1){throw 'Открыто несколько окон Codex Harbor. Оставьте одно.'}
  if(!$CheckOnly){
   $launch=[guid]::NewGuid().ToString('N')
   Set-Content -LiteralPath "$PSScriptRoot\show-chats.id" -Value $launch -Encoding ASCII
@@ -25,10 +25,15 @@ try{
  if(!$CheckOnly -and $windows.Count){$editor=$windows[0].Id}else{
   $app=Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\Code.exe'
   $workspace=Join-Path $env:APPDATA 'Code\User\globalStorage\dsm2201.codex-handoff\Handoff Desk.code-workspace'
-  if(!(Test-Path $workspace)){throw 'Не найден Handoff Desk.'}
+  if(!(Test-Path $workspace)){throw 'Не найдено рабочее пространство Codex Harbor.'}
   if(!(Test-Path $app)){$app=Join-Path $env:ProgramFiles 'Microsoft VS Code\Code.exe'}
   if(!(Test-Path $app)){throw 'Не найден VS Code.'}
-  if(!$CheckOnly){Start-Process $app -ArgumentList ('--new-window "'+$workspace+'"')}
+  if(!$CheckOnly){
+   if((Get-Item -LiteralPath $workspace).Length -eq 599 -and (Test-Path -LiteralPath "$PSScriptRoot\DeskFit.exe")){
+    Start-Process -FilePath "$PSScriptRoot\DeskFit.exe" -ArgumentList '--prepare-title' -WindowStyle Hidden -Wait
+   }
+   Start-Process $app -ArgumentList ('--new-window "'+$workspace+'"')
+  }
  }
  if(!$CheckOnly -and $guest){return}
  $ids=@($editor)
@@ -63,4 +68,4 @@ try{
  }
  if($CheckOnly){return}
  Start-Process "$PSScriptRoot\WindowDock.exe" -ArgumentList ($ids -join ' ') -WindowStyle Hidden
-}catch{if($CheckOnly){throw};Add-Type -AssemblyName System.Windows.Forms;[void][System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'Handoff');exit 1}
+}catch{if($CheckOnly){throw};Add-Type -AssemblyName System.Windows.Forms;[void][System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'Codex Harbor');exit 1}

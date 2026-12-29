@@ -3,7 +3,8 @@ const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 const {randomUUID:id}=require("node:crypto");
-const {journalDir,families,organize}=require("../lib/threadHistory");
+const {journalDir,families,organize,activateVersion,rememberActive}=require("../lib/threadHistory");
+const {versionPage,conversation}=require("../lib/versionReader");
 const {readUsage}=require("../lib/sessionUsage");
 const {activity}=require("../lib/deskActivity");
 const {contextMeter}=require("../lib/deskPlus");
@@ -49,6 +50,93 @@ test("incomplete links, cycles and equal titles cannot hide independent chats",t
     state(dir,a,{previous:b,next:b});state(dir,b,{previous:a,next:a});all();
     state(dir,b,{previous:"../private"});all();
     fs.writeFileSync(path.join(dir,a,"state.json"),"{");all();
+});
+test("the label freezes at transfer, survives a reopen and changes only after a genuine return",t=>{
+    const dir=temp(t),a=id(),b=id(),at=1735123456000;
+    state(dir,a,{next:b});state(dir,b,{previous:a});
+    const list=()=>{
+        const rows=[{id:a,updatedAt:at+10,title:"renamed"},{id:b,updatedAt:at,title:"second"}];
+        const links=families(dir,rows);
+        return organize(rows.map(r=>({...r,host:"local",family:links[r.id]})));
+    };
+    activateVersion(dir,b,{source:a,title:"First",at});
+    activateVersion(dir,b,{at:at+1});
+    assert.equal(list()[0].original,"First");assert.equal(list()[0].leftAt,at);
+    assert.equal(list()[1].versions,1);
+    const [old,active]=list();
+    assert.equal(active.id,b);assert.equal(old.currentId,b);
+    rememberActive(dir,old);
+    assert.equal(list()[0].leftAt,at);
+    activateVersion(dir,a,{at:at+3});
+    activateVersion(dir,b,{at:at+2});
+    const [first,second]=list();
+    assert.ok(!first.prior&&second.prior);assert.equal(second.currentId,a);
+    assert.equal(second.leftAt,at+3);assert.equal(second.original,"second");
+    assert.equal(first.leftAt,undefined);
+    const foreign={...second,host:"remote",archived:false};
+    assert.ok(!organize([first,second,foreign]).find(i=>i.host==="remote").prior);
+});
+test("legacy history retains activity as a fallback and dates the next switch, without rewriting the chats",t=>{
+    const dir=temp(t),a=id(),b=id(),at=1735123456000;
+    state(dir,a,{next:b});state(dir,b,{previous:a});
+    const rows=[{id:a,recencyAt:1,updatedAt:22},{id:b,recencyAt:11,updatedAt:11}];
+    const list=()=>{
+        const links=families(dir,rows);
+        return organize(rows.map(r=>({...r,host:"local",family:links[r.id]})));
+    };
+    const older=list()[0];
+    assert.equal(older.leftAt,undefined);assert.equal(older.lastActive,1000);
+    assert.equal(fs.existsSync(path.join(dir,"versions")),false);
+    rememberActive(dir,older);
+    rows[0].recencyAt=30;
+    assert.equal(list()[0].prior,true);
+    activateVersion(dir,a,{at});
+    assert.equal(list()[1].leftAt,at);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,a,"state.json"))),{key:a,next:b});
+});
+test("archived versions are paged by confirmed family, independent titles and profiles stay out",async t=>{
+    const dir=temp(t),a=id(),b=id(),c=id(),d=id(),extra=id();
+    state(dir,a,{next:b});state(dir,b,{previous:a});
+    state(dir,c,{next:d});state(dir,d,{previous:c});
+    state(dir,extra,{previous:a});
+    const rows=[{id:b,family:families(dir,[{id:b}])[b]}];
+    let pages=0;
+    const call=async(method,p)=>{
+        assert.equal(method,"thread/list");assert.ok(p.archived);pages++;
+        if(!p.cursor)return {data:[{id:c},{id:extra}],nextCursor:"next"};
+        assert.equal(p.cursor,"next");
+        return {data:[{id:a},{id:b}],nextCursor:"next"};
+    };
+    const found=await versionPage(call,rows,dir,x=>x,()=>{});
+    assert.equal(pages,2);assert.deepEqual(found.map(r=>r.id),[a]);
+    assert.ok(found[0].archived);
+    assert.deepEqual(await versionPage(call,rows,temp(t),x=>x,()=>{}),[]);
+    assert.deepEqual(await versionPage(assert.fail,[{id:id()}],dir,x=>x,()=>{}),[]);
+    const [previous]=organize([...found,...rows]);
+    assert.equal(previous.currentId,b);assert.equal(previous.prior,true);
+});
+test("reader exposes text in order and never retries a write or restores stale identifiers",async t=>{
+    const dir=temp(t),a=id(),b=id();
+    state(dir,a,{next:b});state(dir,b,{previous:a});
+    const old={id:a,cwd:"C:/Project",archived:true,family:families(dir,[{id:a}])[a]};
+    const thread={id:a,cwd:old.cwd,path:"C:/Profile/archived_sessions/file.jsonl"};
+    let writes=0,stale=false;
+    const call=async(method,p)=>{
+        assert.equal(p.threadId,a);
+        if(method==="thread/read")return {thread};
+        if(method==="thread/unarchive"){writes++;throw Error("timeout");}
+        assert.equal(method,"thread/turns/list");assert.equal(p.cursor,"more");
+        return {nextCursor:"next",data:[{items:[{type:"agentMessage",text:"answer"}]},{items:[
+            {type:"userMessage",content:[{type:"text",text:"question"},{type:"image",text:"other"}]},
+            {type:"commandExecution",text:"not a message"}]}]};
+    };
+    const read=(restore,check=()=>{})=>conversation(call,old,"more",restore,dir,check,(a,b)=>a===b);
+    assert.deepEqual(await read(false),{messages:[{user:true,text:"question"},{user:false,text:"answer"}],next:"next"});
+    await assert.rejects(read(true,()=>{if(stale)throw Error("profile");stale=true;}),/profile/);
+    thread.archived=false;await assert.rejects(read(true));delete thread.archived;
+    thread.cwd="other";await assert.rejects(read(true));thread.cwd=old.cwd;
+    assert.equal(writes,0);await assert.rejects(read(true),/timeout/);assert.equal(writes,1);
+    state(dir,a,{});await assert.rejects(read(true));assert.equal(writes,1);
 });
 function log(home,key){
     const folder=path.join(home,"sessions","2026","12","01");

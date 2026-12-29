@@ -10,7 +10,9 @@ function prepare({root,user,extensions,dir}){
     const file=path.join(folder,layout.NAME);
     fs.mkdirSync(path.join(folder,"Desk"),{recursive:true});
     fs.mkdirSync(path.join(root,"CodexHandoff/WindowDock"),{recursive:true});
-    fs.writeFileSync(file,JSON.stringify(layout.workspace()));
+    const workspace=layout.workspace();
+    workspace.settings["window.title"]=workspace.settings["window.title"].replace("Codex Harbor","Handoff Desk");
+    fs.writeFileSync(file,JSON.stringify(workspace));
     const stub=require(path.join(dir,"package.json"));
     stub.contributes={customEditors:[{viewType:layout.TYPE,displayName:"Test",selector:[{filenamePattern:"*.test-handoff"}],priority:"option"}]};
     fs.writeFileSync(path.join(dir,"package.json"),JSON.stringify(stub));
@@ -20,7 +22,7 @@ function prepare({root,user,extensions,dir}){
             host:"local",cwd:folder,updatedAt:Math.floor(Date.now()/1000)-i*i*20000}));
     data[0].family={group:"a".repeat(64),depth:1};
     data.push({...data[0],id:require("node:crypto").randomUUID(),updatedAt:data[4].updatedAt-5000,
-        title:"Предыдущий отчёт",family:{group:data[0].family.group,depth:0}});
+        archived:true,title:"Предыдущий отчёт",family:{group:data[0].family.group,depth:0,original:"Первоначальный отчёт",leftAt:Date.now()-40000000}});
     fs.writeFileSync(path.join(root,"threads"),JSON.stringify(data));
     function inject(root){
         const threads=JSON.parse(fs.readFileSync(path.join(root,"threads")));
@@ -33,7 +35,13 @@ function prepare({root,user,extensions,dir}){
             close(){}
             async home(spec,cursor,publish){
                 if(!spec.local||cursor)throw Error("Non-local request");
+                publish({data:threads.slice(0,-1)});
                 publish({data:threads});return false;
+            }
+            async version(spec,profile,t,cursor,restore){
+                if(!spec.local||!t.archived||restore)throw Error("Read-only preview expected");
+                return cursor?{messages:[{user:true,text:"Первый вопрос"}]}:
+                    {messages:[{user:true,text:"Подготовь отчёт"},{user:false,text:"Отчёт за декабрь готов."}],next:"earlier"};
             }
             async verify(items,quick){
                 if(!quick||items.length!==1||items[0].id!==threads[0].id)throw Error("Incorrect selection");
@@ -49,12 +57,21 @@ function prepare({root,user,extensions,dir}){
             clearInterval(timer);
             setTimeout(()=>{
                 if(get("views").hidden||document.querySelectorAll(".row").length!==5)return;
-                get("prior").click();
-                if(document.querySelectorAll(".row").length!==1||!chats.textContent.includes("Предыдущий отчёт"))return;
-                get("recent").click();
-                query.value="декабрь";
-                query.dispatchEvent(new Event("input"));
-                if(document.querySelectorAll(".row").length===1)document.querySelector(".row").click();
+                document.querySelector(".versions").click();
+                if(document.querySelectorAll(".row").length!==1||!chats.textContent.includes("Первоначальный отчёт")||
+                    !chats.textContent.includes("В прежних с")||get("scope").hidden)return;
+                document.querySelector(".row").click();
+                let earlier=false;
+                const read=setInterval(()=>{
+                    if(!preview||busy||get("resume").textContent!=="Восстановить и продолжить")return;
+                    if(!earlier){earlier=true;get("earlier").click();return;}
+                    if(!get("earlier").hidden||!get("messages").textContent.startsWith("ВыПервый вопрос"))return;
+                    clearInterval(read);
+                    get("back").click();get("recent").click();
+                    query.value="декабрь";
+                    query.dispatchEvent(new Event("input"));
+                    if(document.querySelectorAll(".row").length===1)document.querySelector(".row").click();
+                },150);
             },3000);
         },100);
     }
@@ -103,6 +120,7 @@ function activate(ctx,{root,report,done,workspace}){
             for(let i=0;i<2;i++){
                 if(i)fs.writeFileSync(path.join(root,"CodexHandoff/WindowDock/show-chats.id"),"f".repeat(32));
                 await wait(list);await pause(900);
+                assert.equal(vs.workspace.getConfiguration("window").get("title"),"Codex Harbor · "+'$'+"{activeEditorShort}");
                 fs.writeFileSync(report+i,"ok");await wait(()=>fs.existsSync(done+i));
                 await wait(opened);
                 assert.equal(win.tabGroups.all.length,1);

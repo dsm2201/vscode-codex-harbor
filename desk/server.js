@@ -39,7 +39,7 @@ function serverFor(desk,dir=storage,mobile=null){
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('Cross-Origin-Resource-Policy','same-origin')
     res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
-    const denied=()=>send(403,{error:'Доступ закрыт. Запустите Handoff Desk с рабочего стола.'})
+    const denied=()=>send(403,{error:'Доступ закрыт. Откройте Codex Harbor в VS Code.'})
     const site=mobile?.origin||'http://127.0.0.1:'+server.address()?.port
     if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==new URL(site).host)return denied()
     const from=req.headers['x-forwarded-for']?.split(',').at(-1)?.trim()

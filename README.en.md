@@ -20,7 +20,9 @@ For an existing local VS Code and two-RDP setup, update WindowDock on each compu
 
 ## Context handoff
 
-The history picker groups conversations linked by verified Harbor handoffs. **Актуальные** shows the most recently used branch of each chain and any running branches. **Прежние** opens the earlier ones. This filter preserves the original chats.
+The history picker groups conversations linked by verified Harbor handoffs. **Актуальные** shows the current branch and any running branches. The count beside a chat opens its own history. **Прежние** lists previous versions of the loaded chats. The original title and retirement time are shown when recorded. Older entries may show the time of the last activity instead.
+
+The local picker also lets you read text from linked archived chats without restoring them or querying a model. Select **Восстановить и продолжить** to restore and open an archived chat. A new message makes that version current. Independent chats keep their own entries even when their names match.
 
 Hover over the Desk context meter to see the last recorded usage, compaction count and the last three before-and-after readings. With monitoring enabled, Harbor can restore these values from the attached Codex session log without a model request. A dash means a reading was unavailable. Historical readings alone cannot trigger a handoff.
 

@@ -9,6 +9,36 @@ using System.Windows.Forms;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 partial class Dock {
+ static bool HarborTitle(string title){
+  return title.StartsWith("Codex Harbor ·",StringComparison.Ordinal)||title.StartsWith("Handoff Desk",StringComparison.Ordinal);
+ }
+ static bool HarborWindow(IntPtr h){return HarborTitle(Title(h));}
+ static string WorkspaceFile(){
+  return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),@"Code\User\globalStorage\dsm2201.codex-handoff\Handoff Desk.code-workspace");
+ }
+ // On a cold start avoid briefly showing the old title before extensions load.
+ // This digest covers the entire unmodified generated workspace (deskLayout.js).
+ // Custom workspaces and live editors are left to VS Code's settings API.
+ static void UpgradeTemplate(string file){
+  var info=new FileInfo(file);
+  if(!info.Exists||info.Length!=599||(info.Attributes&FileAttributes.ReparsePoint)!=0)return;
+  var backup=file+".before-harbor";
+  if(File.Exists(backup))return;
+  var data=File.ReadAllBytes(file);
+  using(var hash=System.Security.Cryptography.SHA256.Create()){
+   if(BitConverter.ToString(hash.ComputeHash(data)).Replace("-","")!="51CDE7A35710EF63193FECFD00E0C0083F3ACB1C518DB3012F92D165A9ADB191")return;
+  }
+  var temp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
+  try{
+   File.WriteAllText(temp,Encoding.UTF8.GetString(data).Replace("Handoff Desk","Codex Harbor"),new UTF8Encoding(false));
+   if(data.SequenceEqual(File.ReadAllBytes(file)))File.Replace(temp,file,backup);
+  }finally{if(File.Exists(temp))File.Delete(temp);}
+ }
+ static void PrepareTitle(){
+  try{
+   if(!Process.GetProcessesByName("Code").Any())UpgradeTemplate(WorkspaceFile());
+  }catch(Exception e){Log("title "+e.GetType().Name);}
+ }
  [DllImport("wtsapi32.dll",CharSet=CharSet.Unicode)] static extern bool WTSQuerySessionInformation(IntPtr server,int session,int key,out IntPtr data,out int bytes);
  [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr data);
  static bool Client(string expected){
@@ -39,11 +69,12 @@ partial class Dock {
   }
   var h=Editor();
   if(h==IntPtr.Zero){
-   string workspace=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),@"Code\User\globalStorage\dsm2201.codex-handoff\Handoff Desk.code-workspace");
+   string workspace=WorkspaceFile();
    var exe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Programs\Microsoft VS Code\Code.exe");
    if(!File.Exists(exe))exe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"Microsoft VS Code\Code.exe");
    if(!File.Exists(workspace)||!File.Exists(exe))return 24;
    if(!Client(a[1]))return 21;
+   PrepareTitle();
    Process.Start(new ProcessStartInfo(exe,"--new-window \""+workspace+"\""){UseShellExecute=false});
    for(int j=0;j<100&&h==IntPtr.Zero;j++){Thread.Sleep(250);h=Editor();}
    if(h==IntPtr.Zero)return 25;
@@ -51,7 +82,7 @@ partial class Dock {
   int pid=PID(h);
   if(IsZoomed(h)||IsIconic(h)){ShowWindowAsync(h,9);Thread.Sleep(350);}
   for(int j=0;j<5;j++){
-   if(!Client(a[1])||PID(h)!=pid||!Title(h).Contains("Handoff Desk"))return 26;
+   if(!Client(a[1])||PID(h)!=pid||!HarborWindow(h))return 26;
    var r=Box(h);var raw=Box(h,false);
    if(j>0&&Near(r,target)){Log("guest "+r);return 0;}
    SetWindowPos(h,IntPtr.Zero,target.X+raw.X-r.X,target.Y+raw.Y-r.Y,target.Width+raw.Width-r.Width,target.Height+raw.Height-r.Height,0x4000);
