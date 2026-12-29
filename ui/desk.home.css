@@ -1,0 +1,33 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{--muted:var(--vscode-descriptionForeground);--line:var(--vscode-widget-border,var(--vscode-panel-border));--hover:var(--vscode-list-hoverBackground)}
+body{margin:0;padding:0 18px 24px;color:var(--vscode-foreground);background:var(--vscode-editor-background);font:var(--vscode-font-size) var(--vscode-font-family)}
+main{max-width:780px;margin:auto}
+header{position:sticky;top:0;z-index:1;background:var(--vscode-editor-background);padding:17px 0 10px}
+.top,label,button{display:flex;align-items:center}
+.top{gap:4px;margin-bottom:12px}
+h1{font-size:1.55em;line-height:1.5;font-weight:600;margin:0 6px 0 1px}
+#machine,.title,.project{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#machine{flex:1;color:var(--muted)}
+button,input{font:inherit;color:inherit;background:none;border:0}
+button{border-radius:5px;cursor:pointer;min-height:28px;padding:5px 8px;justify-content:center;gap:6px}
+button:disabled{opacity:.65;cursor:default}
+button:hover:enabled{background:var(--hover);color:var(--vscode-list-hoverForeground)}
+button:focus-visible,label:focus-within{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;flex:none}
+label{border-radius:5px;padding:0 10px;gap:8px;color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,transparent);background:var(--vscode-input-background)}
+input{padding:8px 0;width:100%;outline:none;min-width:0}
+input::placeholder{color:var(--vscode-input-placeholderForeground)}
+#note,#sign{margin:10px 0 0;color:var(--muted);line-height:1.5}
+#note:empty{display:none}
+#login{margin-top:7px;background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
+#login:hover{background:var(--vscode-button-hoverBackground)}
+h2{font-size:.92em;color:var(--muted);font-weight:500;line-height:2;margin:9px 0 3px;padding-left:9px}
+h2:first-child{margin-top:0}
+.row{width:100%;display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:3px 14px;text-align:left;justify-items:start;padding:9px 10px}
+.title{max-width:100%;font-size:1.04em;font-weight:500;line-height:1.4}
+.project,time{color:var(--muted);font-size:.92em;line-height:1.35;max-width:100%}
+.project{grid-column:1}
+time{grid-area:1/2;justify-self:end}
+#more{margin:12px auto;color:var(--vscode-textLink-foreground)}
+@media(max-width:390px){body{padding:0 8px 16px}.top{gap:0}.row{padding:8px 6px;gap:2px 6px}h1{font-size:1.3em}button{padding:4px 6px}}

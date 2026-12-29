@@ -266,8 +266,8 @@ async function activate(context) {
         child.once("error",()=>vscode.window.showErrorMessage("Codex Handoff · Could not open the legacy window."));
         child.unref();
     }));
-    require("./lib/healthPanel").activateHealth(vscode,context,ext,settings);
-    require("./lib/nativeDesk").activateDesk(vscode,context,settings);
+    const health=require("./lib/healthPanel").activateHealth(vscode,context,ext,settings);
+    require("./lib/nativeDesk").activateDesk(vscode,context,settings,health);
     await harbor.start();
 }
 module.exports={activate,deactivate:()=>harbor?.deactivate()};

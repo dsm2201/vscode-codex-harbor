@@ -6,6 +6,16 @@ $ErrorActionPreference='Stop'
 $d=Join-Path $env:LOCALAPPDATA 'CodexHandoff\WindowDock'
 $script=Join-Path $PSScriptRoot 'Start-WindowDock.ps1'
 & $script -Peers $Peers -CheckOnly
+$title='VS Code + '+($names -join ' + ')
+$desktop=[Environment]::GetFolderPath('Desktop')
+$link=Join-Path $desktop ("Handoff — "+$title+".lnk")
+$shell=New-Object -ComObject WScript.Shell
+$existing=@(Get-ChildItem -LiteralPath $desktop -Filter 'Handoff *.lnk' -File | Where-Object {
+ $shell.CreateShortcut($_.FullName).Arguments.IndexOf(('-File "'+$d+'\Start-WindowDock.ps1"'),[StringComparison]::OrdinalIgnoreCase) -ge 0
+})
+if($existing.Count -gt 1){throw 'Найдено несколько ярлыков WindowDock.'}
+if($existing.Count -eq 1){$link=$existing[0].FullName}
+elseif(Test-Path -LiteralPath $link){throw 'Это имя ярлыка уже занято.'}
 New-Item $d -ItemType Directory -Force|Out-Null
 $exe=Join-Path $d 'WindowDock.exe'
 $source=Join-Path $PSScriptRoot '..\assets\WindowDock.exe'
@@ -19,13 +29,11 @@ Copy-Item -LiteralPath $source -Destination "$d\DeskFit.exe"
 Copy-Item -LiteralPath "$PSScriptRoot\Fit-Desk.ps1" -Destination $d
 Set-Content "$d\peers.txt" $names -Encoding ASCII
 Copy-Item -LiteralPath $script -Destination $d
-$title='VS Code + '+($names -join ' + ')
-$link=Join-Path ([Environment]::GetFolderPath('Desktop')) ("Handoff — "+$title+".lnk")
-$s=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
+$s=$shell.CreateShortcut($link)
 $s.TargetPath=Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $s.Arguments='-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "'+$d+'\Start-WindowDock.ps1" -Peers '+$Peers
 $s.WorkingDirectory=$d
 $s.IconLocation="$env:windir\system32\mstsc.exe,0"
-$s.Description=$title
+$s.Description='Codex Harbor · Чаты · '+$title
 $s.Save()
 if($Launch){& "$d\Start-WindowDock.ps1" -Peers $Peers}

@@ -25,12 +25,14 @@ function devices(storageRoot,durable=false,windowEnv) {
       path.basename(file).toLowerCase() !== 'codexhandoff.exe') throw Error('Проверьте запускатель Handoff.')
     config = load(path.join(dir, 'config.json'), config)
   }
-  function local() {
+  const profile=windowEnv&&config.mode==='switcher'
+    ?()=>require('../lib/deskProfile').readWindowProfile(switcher,windowEnv):undefined
+  function local(persistent=durable) {
     if(windowEnv && config.mode==='switcher'){
       const {readWindowProfile,unavailable}=require('../lib/deskProfile')
       const target=readWindowProfile(switcher,windowEnv)
       if(!target)throw Error(unavailable)
-      return durable?require('../lib/transport').localDeskProcess(config,target.home)
+      return persistent?require('../lib/transport').localDeskProcess(config,target.home)
         :localProcess(config,['app-server'],{probe:true,probeHome:target.home})
     }
     // The standalone server has no VS Code host and keeps its own selection.
@@ -44,10 +46,11 @@ function devices(storageRoot,durable=false,windowEnv) {
       if(durable)return require('../lib/transport').localDeskProcess(config,selected.codexHome)
       return localProcess(config, ['app-server'], {probe:true,probeHome:selected.codexHome})
     }
-    if(durable)return require('../lib/transport').localDeskProcess(config)
+    if(persistent)return require('../lib/transport').localDeskProcess(config)
     return localProcess(config, ['app-server'])
   }
-  const specs = [{ id:'local', local:true, durable, name:env.self?.name || os.hostname(), start:local,
+  const specs = [{ id:'local', local:true, durable, name:env.self?.name || os.hostname(), start:()=>local(),
+    profile, startList:windowEnv?()=>local(false):undefined,
     watch:()=>require('../lib/sessionWatch').localWatch() }]
   for (const raw of config.remotes || []) {
     const p = peer(raw)
@@ -76,17 +79,24 @@ function devices(storageRoot,durable=false,windowEnv) {
 
 function rpcError(err) {
   const text = String(err?.message || '')
+  const issue = require('../lib/diagnose').reason(text)
   let message = 'Codex отклонил запрос. Проверьте проект и подключение.'
+  let login = false
   if (/locked|another (client|process|app)|already (open|in use)|writer|busy|ownership|in another/i.test(text)) {
     message = 'Чат занят другим клиентом. Дождитесь ответа и закройте этот чат там либо добавьте сообщение в очередь.'
-  } else if (/login|unauthorized|authentication|expired|401|sign in/i.test(text)) message = 'Проверьте вход в Codex на этом компьютере.'
-  else if (/rate.?limit|quota|usage limit|429/i.test(text)) message = 'Достигнут лимит профиля Codex.'
+  } else if (/rate.?limit|quota|usage limit|429/i.test(text)) message = 'Достигнут лимит профиля Codex.'
+  else if (!/timeout|timed out|connection reset|network|publickey|ssh\b|forbidden|pagination|cursor|page token|\b(403|50[0234])\b/i.test(text) &&
+      (['login','revoked','expired'].includes(issue) || err?.code===401 || /\blogin required\b/i.test(text))) {
+    login=true
+    message='Нужен вход в Codex на этом компьютере.'
+  }
   else if (/provider.*mismatch|model provider/i.test(text)) message = 'Для продолжения нужен исходный провайдер модели.'
   else if (/not found|no rollout|does not exist/i.test(text)) message = 'Чат или проект недоступен. Обновите список.'
   else if (/active turn|turn.*mismatch|steer|expected.*turn/i.test(text)) message = 'Текущий ответ уже изменился. Проверьте последние сообщения.'
   else if (err?.code === -32601 || /experimental|unknown method/i.test(text)) message = 'Эта версия Codex не поддерживает действие.'
   const e = new Error(message)
   e.code = err?.code
+  if(login)e.loginRequired=true
   return e
 }
 

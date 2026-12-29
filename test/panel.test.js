@@ -39,13 +39,33 @@ function mock(t,applied=true,profileKey="a",recovery=false){
     ]});
     const probe=async target=>{visited.push(target.key);return {issue,at:Date.now(),error:"privateDump",ok:!issue,login:!issue,catalog:!issue,usage:!issue};};
     const loginOptions=(target,ext)=>({id:target.account.id,ext});
-    activateHealth(vs,context,()=>"/test",{read:()=>"test"},{snapshot,probe,loginOptions});
+    const health=activateHealth(vs,context,()=>"/test",{read:()=>"test"},{snapshot,probe,loginOptions});
     t.after(()=>{for(const entry of context.subscriptions)entry?.dispose?.();});
     commands.get(bar.command)();
-    return {send:m=>handle(m),state:()=>events.filter(m=>m.kind==="render").at(-1),
+    return {health,send:m=>handle(m),state:()=>events.filter(m=>m.kind==="render").at(-1),
         events,calls,visited,bar,terms,messages,close:term=>closed(term),clip:()=>clip,fix:()=>{issue=undefined;},
         confirm:(value=true)=>{confirmed=value;},pin};
 }
+test("chat picker rechecks only its selected local profile before device flow", {skip:process.platform!=="win32"},async t=>{
+    const v=mock(t,true,"a");
+    const profile={id:"localId",home:"privateHome",email:"personal@example.test"};
+    let current=true,verified=0;
+    const desk={note(){},current:()=>current,verified:()=>verified++};
+    await v.health.signIn({...profile,id:"wrong"},desk);
+    assert.equal(v.visited.length,0);
+    await v.health.signIn(profile,desk);
+    assert.equal(v.terms.length,0);
+    v.confirm();current=false;
+    await v.health.signIn(profile,desk);
+    assert.equal(v.terms.length,0);
+    current=true;await v.health.signIn(profile,desk);
+    assert.equal(v.terms.length,1);
+    assert.deepEqual(v.terms[0].opts,{id:"localId",ext:"/test"});
+    v.fix();await v.close(v.terms[0]);assert.equal(verified,1);
+    await v.health.signIn(profile,desk);assert.equal(verified,2);
+    assert.equal(v.terms.length,1);assert.ok(v.visited.every(k=>k==="a"));
+    assert.doesNotMatch(JSON.stringify(v.events),/localId|privateHome|personal@example.test/);
+});
 test("manual recovery is local and never accepts a destination from the panel",{skip:process.platform!=="win32"},async t=>{
     const v=mock(t,true,"a",true);
     await v.send({action:"start"});

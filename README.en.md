@@ -12,6 +12,12 @@ Install VS Code 1.96 or later and the official OpenAI Codex extension. Download 
 
 Existing Handoff users can upgrade in place. The extension ID remains `dsm2201.codex-handoff`. Wait for work to finish, disable the standalone profile switcher and skills extension without removing their data, then reload all windows in that profile. While the standalone extensions are enabled, Harbor defers to them to prevent concurrent writers.
 
+## Desktop shortcut
+
+The dedicated Desk workspace opens a searchable list of local chats. Click a row to open the native Codex tab in the same window. **Все ПК** retains the multi-computer layout. The list is available before quota checks finish. If Codex requests sign-in, choose **Получить ссылку и код** to start a device login for the selected local profile. Open the link from the terminal in a trusted browser and enter the one-time code there.
+
+For an existing local VS Code and two-RDP setup, update WindowDock on each computer with the installed extension's `scripts/Install-WindowDock.ps1`. The shortcut can then show the list again in running Desk windows. Resizing does not trigger a new selection.
+
 ## Updates
 
 The download icon opens release notes and the update action. Harbor checks GitHub Releases every 12 hours. Automatic installation is opt-in. The extension verifies signed packages before requesting installation from VS Code. Reload the window after active tasks finish.

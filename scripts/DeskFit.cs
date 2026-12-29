@@ -25,12 +25,18 @@ partial class Dock {
   }
   return IntPtr.Zero;
  }
+ static bool ValidLaunch(string value){return value!=null&&System.Text.RegularExpressions.Regex.IsMatch(value,@"^[a-f0-9]{32}\z");}
  static int Guest(string[] a){
-  if(a.Length!=6||!Client(a[1]))return 21;
+  if((a.Length!=6&&a.Length!=7)||!Client(a[1]))return 21;
+  if(a.Length==7&&!ValidLaunch(a[6]))return 22;
   int[] n=new int[4];
   for(int j=0;j<4;j++)if(!int.TryParse(a[j+2],out n[j])||n[j]<0||n[j]>32768)return 22;
   var target=Rectangle.Intersect(new Rectangle(n[0],n[1],n[2],n[3]),Screen.PrimaryScreen.WorkingArea);
   if(target.Width<380||target.Height<250)return 23;
+  if(a.Length==7){
+   var signal=Path.Combine(dir,"show-chats.id");
+   if(!File.Exists(signal)||File.ReadAllText(signal).Trim()!=a[6])File.WriteAllText(signal,a[6],Encoding.ASCII);
+  }
   var h=Editor();
   if(h==IntPtr.Zero){
    string workspace=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),@"Code\User\globalStorage\dsm2201.codex-handoff\Handoff Desk.code-workspace");
@@ -54,7 +60,7 @@ partial class Dock {
   Log("guest actual "+Box(h)+" expected "+target);return 27;
  }
  static bool ValidPeer(string s){return !String.IsNullOrEmpty(s)&&!s.Equals("localhost",StringComparison.OrdinalIgnoreCase)&&System.Text.RegularExpressions.Regex.IsMatch(s,@"^[A-Za-z0-9][A-Za-z0-9_-]{0,23}\z");}
- static int Request(string peer,Rectangle r){
+ static int Request(string peer,Rectangle r,string launch){
   if(!ValidPeer(peer)||SystemInformation.TerminalServerSession)return 30;
   string alias;
   try{alias=File.ReadAllText(Path.Combine(dir,"ssh-"+peer+".txt")).Trim();}catch{return 30;}
@@ -62,6 +68,7 @@ partial class Dock {
   string host=Environment.MachineName;
   if(!System.Text.RegularExpressions.Regex.IsMatch(host,@"^[a-zA-Z0-9._-]{1,63}$"))return 31;
   string cmd=@"& (Join-Path $env:LOCALAPPDATA 'CodexHandoff\WindowDock\Fit-Desk.ps1') "+host+" "+r.X+" "+r.Y+" "+r.Width+" "+r.Height;
+  if(ValidLaunch(launch))cmd+=" -LaunchId "+launch;
   var ssh=Path.Combine(Environment.SystemDirectory,@"OpenSSH\ssh.exe");
   var opts=new ProcessStartInfo(ssh,"-T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 "+alias+" powershell.exe -NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(Encoding.Unicode.GetBytes(cmd))){
     UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true,RedirectStandardOutput=true
@@ -76,14 +83,30 @@ partial class Dock {
  readonly DateTime[] fitAt=new DateTime[3];
  readonly bool[] busyFit=new bool[3];
  readonly int[] attempts=new int[3];
- readonly System.Collections.Concurrent.ConcurrentQueue<Tuple<int,Rectangle,int>> fitted=new System.Collections.Concurrent.ConcurrentQueue<Tuple<int,Rectangle,int>>();
+ string launchId;
+ readonly string[] delivered=new string[3];
+ int checkLaunch;
+ void ReadLaunch(){
+  if(checkLaunch++%4!=0)return;
+  try{
+   var file=Path.Combine(dir,"launch.id");
+   var info=new FileInfo(file);
+   if(!info.Exists||info.Length>40||DateTime.UtcNow-info.LastWriteTimeUtc>TimeSpan.FromMinutes(3))return;
+   var id=File.ReadAllText(file).Trim();
+   if(id==launchId||!ValidLaunch(id))return;
+   launchId=id;ResetFit();
+  }catch(IOException){}catch(UnauthorizedAccessException){}
+ }
+ readonly System.Collections.Concurrent.ConcurrentQueue<Tuple<int,Rectangle,int,string>> fitted=new System.Collections.Concurrent.ConcurrentQueue<Tuple<int,Rectangle,int,string>>();
  void ResetFit(){for(int i=1;i<=2;i++){applied[i]=pendingSize[i]=Rectangle.Empty;attempts[i]=0;}}
  void FitTick(){
-  Tuple<int,Rectangle,int> result;
+  ReadLaunch();
+  Tuple<int,Rectangle,int,string> result;
   while(fitted.TryDequeue(out result)){
    int j=result.Item1;busyFit[j]=false;
+   if(result.Item4!=launchId)continue;
    Log("fit "+labels[j]+" "+result.Item2+" code "+result.Item3);
-   if(result.Item3==0){applied[j]=result.Item2;attempts[j]=0;}
+   if(result.Item3==0){applied[j]=result.Item2;attempts[j]=0;delivered[j]=launchId;}
    else if(++attempts[j]>=3){
     tray.ShowBalloonTip(5000,"Handoff · "+labels[j],"Не удалось открыть Desk. Проверь вход в RDP и SSH. Повтори через меню в трее.",ToolTipIcon.Warning);
    }else fitAt[j]=DateTime.UtcNow.AddSeconds(4);
@@ -101,10 +124,12 @@ partial class Dock {
    if(pendingSize[i]!=r){pendingSize[i]=r;fitAt[i]=DateTime.UtcNow.AddMilliseconds(800);continue;}
    if(DateTime.UtcNow<fitAt[i])continue;
    busyFit[i]=true;
+   var generation=launchId;
+   var signal=delivered[i]==generation?null:generation;
    ThreadPool.QueueUserWorkItem(delegate{
     int code=33;
-    try{code=Request(labels[i],r);}catch(Exception e){Log("request "+e.GetType().Name);}
-    fitted.Enqueue(Tuple.Create(i,r,code));
+    try{code=Request(labels[i],r,signal);}catch(Exception e){Log("request "+e.GetType().Name);}
+    fitted.Enqueue(Tuple.Create(i,r,code,generation));
    });
   }
  }

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-@nonce@'; style-src @origin@; img-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="@css@">
+<script nonce="@nonce@" defer src="@js@"></script>
+<title>Чаты</title>
+</head>
+<body>
+<main>
+<header>
+<div class="top">
+<h1>Чаты</h1>
+<span id="machine"></span>
+<button id="all" title="Открыть выбор чатов и раскладки по компьютерам">Все ПК</button>
+<button id="projects" aria-label="Проекты и новый чат" title="Проекты и новый чат"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"/></svg></button>
+<button id="refresh" aria-label="Обновить список" title="Обновить список"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M14 2v5H9M14 7a6 6 0 1 0-.8 4"/></svg></button>
+</div>
+<label><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="6.8" cy="6.8" r="4.7"/><path d="m10.5 10.5 4 4"/></svg>
+<input type="search" id="search" aria-label="Поиск по чатам и проектам" placeholder="Поиск по чатам и проектам" autocomplete="off" spellcheck="false"></label>
+<div id="sign" hidden>Codex запрашивает вход. Откройте ссылку из терминала на устройстве с нужным аккаунтом ChatGPT.
+<button id="login">Получить ссылку и код</button></div>
+<div id="note" role="status">Загружаю чаты…</div>
+</header>
+<section id="chats" aria-label="Недавние чаты"></section>
+<button id="more" hidden>Загрузить ещё</button>
+</main>
+</body></html>

@@ -6,13 +6,21 @@ try{
  if($names.Count -ne 2 -or $names[0] -eq $names[1] -or $names -contains 'localhost' -or @($names|Where-Object {$_ -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$'}).Count){throw 'Use two distinct RDP names in -Peers pc-a,pc-b.'}
  $session=(Get-Process -Id $PID).SessionId
  if(!$CheckOnly -and @(Get-Process HybridDesk,LayoutPreview,DeskWindows -ErrorAction SilentlyContinue|Where-Object SessionId -eq $session).Count){throw 'Закройте предыдущую панель Handoff перед запуском связки.'}
- if(!$CheckOnly -and @(Get-Process WindowDock -ErrorAction SilentlyContinue|Where-Object SessionId -eq $session).Count){exit}
- if(!$CheckOnly -and (Test-Path "$PSScriptRoot\WindowDock.next")){
+ $running=@(Get-Process WindowDock -ErrorAction SilentlyContinue|Where-Object SessionId -eq $session).Count -gt 0
+ if(!$CheckOnly -and !$running -and (Test-Path "$PSScriptRoot\WindowDock.next")){
   Move-Item -LiteralPath "$PSScriptRoot\WindowDock.next" -Destination "$PSScriptRoot\WindowDock.exe" -Force
  }
  $desktop=[Environment]::GetFolderPath('Desktop')
  $windows=@(Get-Process Code -ErrorAction SilentlyContinue|Where-Object {$_.SessionId -eq $session -and $_.MainWindowTitle -like '*Handoff Desk*'})
  if(!$CheckOnly -and $windows.Count -gt 1){throw 'Открыто несколько окон Handoff Desk. Оставьте одно.'}
+ if(!$CheckOnly){
+  $launch=[guid]::NewGuid().ToString('N')
+  Set-Content -LiteralPath "$PSScriptRoot\show-chats.id" -Value $launch -Encoding ASCII
+  Add-Type -AssemblyName System.Windows.Forms
+  $guest=[System.Windows.Forms.SystemInformation]::TerminalServerSession
+  if(!$guest){Set-Content -LiteralPath "$PSScriptRoot\launch.id" -Value $launch -Encoding ASCII}
+  if($running){return}
+ }
  $editor=0
  if(!$CheckOnly -and $windows.Count){$editor=$windows[0].Id}else{
   $app=Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\Code.exe'
@@ -22,7 +30,7 @@ try{
   if(!(Test-Path $app)){throw 'Не найден VS Code.'}
   if(!$CheckOnly){Start-Process $app -ArgumentList ('--new-window "'+$workspace+'"')}
  }
- if(!$CheckOnly){Add-Type -AssemblyName System.Windows.Forms;if([System.Windows.Forms.SystemInformation]::TerminalServerSession){return}}
+ if(!$CheckOnly -and $guest){return}
  $ids=@($editor)
  $clients=Get-CimInstance Win32_Process -Filter "name='mstsc.exe'"|Where-Object SessionId -eq $session
  Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class DockDisplay { [DllImport("user32.dll")] public static extern int GetSystemMetrics(int n); [DllImport("user32.dll")] public static extern System.IntPtr SetThreadDpiAwarenessContext(System.IntPtr v); }'

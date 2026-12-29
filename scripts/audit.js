@@ -16,6 +16,8 @@ for(const name of files){
     if(name.endsWith(".exe"))assert.match(name,/^extension\/(?:assets\/(?:CodexHandoff|HandoffRelay|HandoffDesktop|HandoffView|WindowDock)|profiles\/bin\/windows-x64\/codex-account-profiles)\.exe$/);
 }
 for(const file of ["readme.md","changelog.md","THIRD_PARTY.md","assets/harbor.png","lib/harbor.js","lib/releases.js","lib/release-key.json","ui/harbor.html",
+    "lib/deskHome.js","ui/desk.home.js","ui/desk.home.css","ui/desk.home.html","assets/WindowDock.exe",
+    "scripts/Start-WindowDock.ps1","scripts/Install-WindowDock.ps1","scripts/Fit-Desk.ps1",
     "profiles/LICENSE","assets/qrcode.LICENSE","skills/extension.js","skills/ui/panel.js","profiles/dist/extension.js","profiles/bin/codex-account-profiles","profiles/bin/windows-x64/codex-account-profiles.exe"]){
     assert.ok(files.includes("extension/"+file),"Missing "+file);
 }

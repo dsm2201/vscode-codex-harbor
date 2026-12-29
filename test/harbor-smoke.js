@@ -3,6 +3,7 @@ const fs=require("node:fs"),path=require("node:path"),{spawn,execFileSync}=requi
 // Disposable VS Code instance. Only local screenshots in the printed temporary directory.
 // This test uses a stub Codex extension. Do not publish the captures from device diagnostics.
 const editor=path.join(process.env.LOCALAPPDATA,"Programs","Microsoft VS Code","Code.exe");
+const chats=process.argv.includes("--chats");
 const root=fs.mkdtempSync(path.join(os.tmpdir(),"harbor-ui-")),dir=path.join(root,"test"),report=path.join(root,"report"),done=path.join(root,"done");
 const user=path.join(root,"data"),extensions=path.join(root,"extensions"),unpack=path.join(extensions,"package");
 const env={...process.env,HOME:root,USERPROFILE:root,APPDATA:root,LOCALAPPDATA:root};
@@ -13,9 +14,11 @@ execFileSync("tar.exe",["-xf",vsix,"-C",unpack],{windowsHide:true});
 fs.renameSync(path.join(unpack,"extension"),path.join(extensions,"dsm2201.codex-handoff"));
 fs.writeFileSync(path.join(user,"User/settings.json"),JSON.stringify({"workbench.startupEditor":"none","workbench.secondarySideBar.defaultVisibility":"hidden","workbench.activityBar.location":"hidden","workbench.editor.showTabs":"multiple","workbench.sideBar.location":"left","workbench.tips.enabled":false,"telemetry.telemetryLevel":"off","extensions.autoCheckUpdates":false,"extensions.autoUpdate":false,"update.mode":"none","workbench.colorTheme":"Default Dark Modern","workbench.panel.defaultLocation":"bottom"}));
 fs.writeFileSync(path.join(dir,"package.json"),JSON.stringify({name:"chatgpt",publisher:"openai",version:"0.0.1",main:"./index.js",activationEvents:["onStartupFinished"],engines:{vscode:"^1.96.0"}}));
-function fixture({root,report,done}){
+const workspace=chats?require("./homeFixture").prepare({root,user,extensions,dir}):null;
+function fixture({root,report,done,workspace}){
     const vs=require("vscode"),fs=require("fs"),path=require("path");
     exports.activate=async function(ctx){
+        if(workspace)return require("./homeFixture").activate(ctx,{root,report,done,workspace});
         const {window,commands}=vs,run=(...a)=>commands.executeCommand(...a),pause=ms=>new Promise(r=>setTimeout(r,ms));
         try{
             const ext=vs.extensions.getExtension("dsm2201.codex-handoff");
@@ -37,9 +40,9 @@ function fixture({root,report,done}){
         await run("workbench.action.closeWindow");
     };
 }
-fs.writeFileSync(path.join(dir,"index.js"),"("+fixture.toString()+")("+JSON.stringify({root,report,done})+");");
+fs.writeFileSync(path.join(dir,"index.js"),"("+fixture.toString()+")("+JSON.stringify({root,report,done,workspace})+");");
 console.log(root);
-const child=spawn(editor,["--new-window","--remote-debugging-address=127.0.0.1","--remote-debugging-port=0","--disable-workspace-trust","--disable-updates","--skip-welcome","--skip-release-notes","--user-data-dir",user,"--extensions-dir",extensions,"--extensionDevelopmentPath="+dir],{env,stdio:"ignore",windowsHide:true});
+const child=spawn(editor,["--new-window","--remote-debugging-address=127.0.0.1","--remote-debugging-port=0","--disable-workspace-trust","--disable-updates","--skip-welcome","--skip-release-notes","--user-data-dir",user,"--extensions-dir",extensions,"--extensionDevelopmentPath="+dir,...(workspace?[workspace]:[])],{env,stdio:"ignore",windowsHide:true});
 child.unref();
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function wait(i){
@@ -60,9 +63,9 @@ async function wait(i){
  let id=0;
  const send=(method,params)=>new Promise((resolve,reject)=>{const ticket=++id;ws.onmessage=({data})=>{const m=JSON.parse(data);if(m.id===ticket)m.error?reject(m.error):resolve(m.result)};ws.send(JSON.stringify({id:ticket,method,params}))});
  await send("Emulation.setDeviceMetricsOverride",{width:840,height:940,deviceScaleFactor:1,mobile:false});
- for(let i=0;i<7;i++){
+ for(let i=0;i<(chats?3:7);i++){
     await wait(i);
-    if(i===6)await send("Emulation.setDeviceMetricsOverride",{width:525,height:770,deviceScaleFactor:1,mobile:false});
+    if(i===6||chats&&i===1)await send("Emulation.setDeviceMetricsOverride",{width:525,height:770,deviceScaleFactor:1,mobile:false});
     await sleep(475);
     const {result:r}=await send("Runtime.evaluate",{expression:'document.querySelector(".part.statusbar")?.innerText',returnByValue:true});
     console.log("section",i,i===0?r.value:"ok");

@@ -252,6 +252,7 @@ partial class Dock {
  static int Test(){
   if(!ValidPeer("PC-A")||!ValidPeer("PC-C")||!ValidPeer("PC-B")||ValidPeer("localhost")||ValidPeer("PC-B -v"))return 7;
   if(Guest(new[]{"--fit","", "0","0","640","480"})!=21)return 8;
+  if(!ValidLaunch(Guid.NewGuid().ToString("N"))||ValidLaunch("bad")||ValidLaunch(new string('f',32)+";"))return 9;
   for(int w=1200;w<8000;w++){
    var l=new Layout(new Rectangle(-120,0,w,1000));var b=l.At(1);
    var resized=l.Drag(1,Rectangle.FromLTRB(b.Left+23,b.Top,b.Right+41,b.Bottom),240);

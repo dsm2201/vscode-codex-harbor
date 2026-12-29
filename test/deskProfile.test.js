@@ -64,6 +64,22 @@ test("cancelled or failed migration keeps the original client and shares only on
     assert.equal(current.profile,b);assert.equal(tries,3);assert.deepEqual(closed,["B","B","A"]);
 });
 
+test("briefly missing window selection waits without falling back or opening extra clients",async()=>{
+    const original={profile:{id:"A"}},next={id:"B"};
+    let active=original,target,starts=0;
+    const changes=profileChanges({read:()=>target,current:()=>active,idle:()=>true,
+        open:profile=>{starts++;return {profile};},prepare:async()=>{},commit:c=>{active=c;},retire:()=>{}});
+    assert.equal(changes.sync(true),undefined);
+    const p=changes.sync();assert.equal(changes.sync(),p);
+    assert.equal(starts,0);
+    setTimeout(()=>{target=next;},10);
+    await p;
+    assert.equal(active.profile,next);assert.equal(starts,1);
+    target=undefined;
+    await assert.rejects(changes.sync(),/Профиль окна/);
+    assert.equal(starts,1);assert.equal(active.profile,next);
+});
+
 test("real Desk router keeps a running turn, resumes only metadata and changes account once",{timeout:20000},async t=>{
     const f=fixture(t),dir=path.join(f.root,"versions","candidate");
     f.save("desk-access.json",{requireDefaultDesktop:true});
