@@ -13,14 +13,14 @@ function fixture(t){
         if(method==="thread/read")return {thread:{...thread(p.threadId),cwd:opt.wrongFolder?"D:\\Other":cwd}};
         if(method==="thread/queue/list")return {data:opt.queued?[{}]:[]};
         if(method==="thread/turns/list"){
-            if(p.threadId===key)return {data:[{id:turn,items:[{type:"agentMessage",text:"Решил использовать белый фон."}]}]};
+            if(p.threadId===key)return {data:[{id:opt.turn||turn,items:[{type:"agentMessage",text:"Решил использовать белый фон."}]}]};
             return {data:[{id:"summary",status:"completed",items:[
                 {type:"userMessage",content:[{type:"text",text:calls.find(c=>c.method==="turn/start").p.input[0].text}]},
                 {type:"agentMessage",text:"Отложена проверка экрана."}]}]};
         }
         if(method==="thread/start"){
             if(opt.lostStart)throw Error("dropped");
-            return {thread:thread(next)};
+            return {thread:thread(opt.next||next)};
         }
         if(method==="turn/start"){
             if(opt.lostAck)throw Error("timeout");
@@ -53,6 +53,7 @@ test("80 percent at a safe boundary creates one verified summary, even after 300
     assert.match(start.input[0].text,/белый фон/);assert.match(start.input[0].text,/Добавить экран/);
     assert.doesNotMatch(start.input[0].text,/частная строка|do-not-save/);
     const second=f.create();f.watch(second);assert.equal(f.events.at(-1).next,f.next);
+    assert.equal(f.events.at(-1).state,"linked");
     assert.equal(f.count("turn/start"),1);
 });
 async function archiveFixture(t){
@@ -69,6 +70,61 @@ async function archiveFixture(t){
     const archive=(params={})=>owner.archivePrevious(bridge,{threadId:key,next,cwd,...params});
     return {...f,owner,viewer,bridge,archive};
 }
+test("resuming the source in place re-arms transfer only for new work and preserves both claims",async t=>{
+    const f=await archiveFixture(t);
+    const {c,key,turn,next}=f;
+    const before=c.rows.get(key),first=c.claim(before);
+    const saved=fs.readFileSync(first,"utf8"),oldNext=fs.readFileSync(c.file(next),"utf8");
+    before.high=true;before.contextPercent=86;c.store(before);
+    const after=f.create();
+    f.watch(after);
+    assert.equal(f.events.at(-1).state,"linked");
+    for(const id of [turn,undefined,"bad"]){
+        after.event({method:"turn/started",params:{threadId:key,turn:{id}}});
+        assert.equal(after.rows.get(key).next,next);
+    }
+    await sleep(30);assert.equal(f.count("turn/start"),1);
+    const id=f.opt.turn=randomUUID(),successor=f.opt.next=randomUUID();
+    const send=(method,p)=>after.event({method,params:{threadId:key,turnId:id,...p}});
+    send("turn/started",{turn:{id}});
+    const reopened=after.rows.get(key);
+    assert.equal(reopened.next,undefined);assert.equal(reopened.lastCompleted,next);
+    assert.equal(reopened.high,false);assert.equal(reopened.contextPercent,undefined);
+    assert.equal(f.events.at(-1).next,null);assert.notEqual(after.claim(reopened),first);
+    assert.equal(JSON.parse(fs.readFileSync(after.file(key))).turn,id);
+    send("thread/tokenUsage/updated",{tokenUsage:{last:{totalTokens:61},modelContextWindow:100}});
+    assert.equal(reopened.high,false);
+    send("thread/tokenUsage/updated",{tokenUsage:{last:{totalTokens:85},modelContextWindow:100}});
+    assert.equal(f.count("turn/start"),1);
+    send("turn/completed",{turn:{id,status:"completed"}});
+    await Promise.all([after.move(key),after.move(key)]);
+    await sleep(35);
+    assert.equal(f.count("thread/start"),2);assert.equal(f.count("turn/start"),2);
+    assert.equal(f.events.at(-1).state,"ready");assert.equal(f.events.at(-1).next,successor);
+    assert.equal(fs.readFileSync(first,"utf8"),saved);
+    assert.equal(fs.readFileSync(c.file(next),"utf8"),oldNext);
+    assert.equal(JSON.parse(fs.readFileSync(after.claim(reopened))).source,id);
+    f.owner.memory=after;f.viewer.chats.add(successor);f.viewer.watched.add(successor);
+    assert.equal((await f.archive()).archived,false);
+    assert.equal((await f.archive({next:successor})).archived,true);
+    assert.equal(f.count("thread/archive"),1);
+});
+test("a fresh turn invalidates the old archive receipt without inheriting the last high-water mark",async t=>{
+    const f=await archiveFixture(t),row=f.c.rows.get(f.key);
+    row.high=true;
+    f.emit("turn/started",{turn:{id:randomUUID()}});
+    assert.equal(f.c.recent.has(row),false);assert.equal((await f.archive()).archived,false);
+    assert.equal(f.c.rows.get(f.key).high,false);
+    await sleep(25);assert.equal(f.count("turn/start"),1);
+});
+test("a broken successor or missing claim never reopens an exclusive claim",async t=>{
+    for(const remove of ["successor","claim"]){
+        const f=await archiveFixture(t),row=f.c.rows.get(f.key);
+        fs.unlinkSync(remove==="claim"?f.c.claim(row):f.c.file(f.next));
+        f.emit("turn/started",{turn:{id:randomUUID()}});
+        assert.equal(f.c.rows.get(f.key).next,f.next);assert.equal(f.count("turn/start"),1);
+    }
+});
 test("only the newly verified, attached pair may archive once, even with concurrent callers",async t=>{
     const f=await archiveFixture(t);
     const results=await Promise.all([f.archive(),f.archive(),f.archive()]);

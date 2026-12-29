@@ -184,6 +184,12 @@ test("per-window activity never serializes prompts, commands or tool arguments",
     const item=readActivity(dir).get(key);
     assert.equal(item.commands,1);assert.equal(item.state,"tools");
     assert.equal(fs.readFileSync(item.file,"utf8").includes("secret"),false);
+    records.event("local",key,{method:"handoff/progress",params:{state:"linked",next:randomUUID()}});
+    records.event("local",key,{method:"turn/started",params:{turn:{id:"t"}}});
+    assert.equal(records.rows.get(key).transfer,"linked");
+    records.event("local",key,{method:"turn/started",params:{turn:{id:"new"}}});
+    assert.equal(records.rows.get(key).next,undefined);
+    assert.equal(records.rows.get(key).transfer,undefined);
     assert.equal(readActivity(dir,process.pid,Date.now()+40000,started).size,0);
     records.forget(key);
     assert.equal(readActivity(dir).size,0);
