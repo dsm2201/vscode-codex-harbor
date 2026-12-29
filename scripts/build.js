@@ -5,6 +5,10 @@ const opts={stdio:"inherit",cwd,windowsHide:true};
 const vsce=process.env.VSCE_JS ||require.resolve("@vscode/vsce/vsce");
 fs.mkdirSync(path.join(cwd,"assets"),{recursive:true});
 fs.mkdirSync(path.join(cwd,"release"),{recursive:true});
+const ws=path.dirname(require.resolve("ws"));
+fs.mkdirSync(path.join(cwd,"lib/ws/lib"),{recursive:true});
+for(const name of require("../lib/executorSocket").files)
+    fs.copyFileSync(path.join(ws,name),path.join(cwd,"lib/ws",name));
 execFileSync(path.join(process.env.SystemRoot,"Microsoft.NET","Framework64","v4.0.30319","csc.exe"),["/nologo","/optimize+","/target:exe","/reference:System.Management.dll","/out:assets\\CodexHandoff.exe","scripts\\MeshLauncher.cs"],opts);
 for(const name of ["HandoffRelay","HandoffDesktop","HandoffView","WindowDock"]){
     execFileSync(path.join(process.env.SystemRoot,"Microsoft.NET","Framework64","v4.0.30319","csc.exe"),

@@ -195,6 +195,24 @@ test("remote commands never fall back to a local workspace after loss of SSH, ev
     await assert.rejects(newOwner.call("turn/start",{threadId,cwd}),/turn\/start/);
     assert.equal(sent.length,0);assert.throws(()=>configured({machine:"unknown"},base),/reverse/);
 });
+test("nested SSH tunnels select the pipe-compatible client without relaxing peer checks or forwarding credentials",()=>{
+    const {tunnelTransport}=require("../lib/remoteWorkspace");
+    const {sshExe}=require("../lib/transport");
+    const peer={host:"example.invalid",port:22,user:"dev"};
+    const env={SSH_CONNECTION:"test",ProgramFiles:path.resolve("programs")};
+    const select=(e,exists=true)=>tunnelTransport(peer,".",e,()=>exists);
+    const direct=select({}),nested=select(env);
+    assert.equal(direct.exe,sshExe);
+    assert.equal(nested.exe,path.join(env.ProgramFiles,"Git","usr","bin","ssh.exe"));
+    assert.equal(select(env,false).exe,sshExe);
+    assert.equal(select({...env,HOME:"other"}).exe,sshExe);
+    assert.deepEqual(nested.args,direct.args);
+    assert.equal(nested.args.at(-1),peer.host);
+    for(const flag of ["StrictHostKeyChecking=yes","ForwardAgent=no","ClearAllForwardings=yes","BatchMode=yes"])
+        assert.ok(nested.args.includes(flag));
+    assert.ok(!nested.args.some(s=>["-D","-R","-L"].includes(s)));
+    assert.throws(()=>tunnelTransport({...peer,serverKey:true},"."),/reverse/);
+});
 test("one tunnel per active environment checks remote working directory and isolates local chats",async t=>{
     const {base,projects,cwd}=temp(t);
     let opens=0,dir=cwd;

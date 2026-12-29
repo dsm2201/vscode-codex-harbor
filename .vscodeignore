@@ -12,6 +12,7 @@
 !ui/app.js
 !ui/style.css
 !lib/**/*.js
+!lib/ws/LICENSE
 !scripts/access.ps1
 !scripts/RecoveryTask.ps1
 !assets/CodexHandoff.exe

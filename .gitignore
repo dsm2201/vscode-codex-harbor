@@ -3,6 +3,7 @@
 !/assets/qrcode.js
 !/assets/qrcode.LICENSE
 /node_modules/
+/lib/ws/
 /release/
 .vscode/
 *.vsix

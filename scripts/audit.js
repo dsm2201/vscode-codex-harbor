@@ -16,6 +16,7 @@ for(const name of files){
     if(name.endsWith(".exe"))assert.match(name,/^extension\/(?:assets\/(?:CodexHandoff|HandoffRelay|HandoffDesktop|HandoffView|WindowDock)|profiles\/bin\/windows-x64\/codex-account-profiles)\.exe$/);
 }
 for(const file of ["readme.md","changelog.md","THIRD_PARTY.md","assets/harbor.png","lib/harbor.js","lib/releases.js","lib/release-key.json","ui/harbor.html",
+    "lib/executorSocket.js","lib/ws/LICENSE","lib/ws/index.js","lib/ws/lib/websocket-server.js",
     "lib/moveHost.js","lib/moveHistory.js","lib/moveFiles.js","lib/moveCoordinator.js","lib/remoteWorkspace.js","lib/taskBoard.js","ui/tasks.js","ui/tasks.css","ui/tasks.html",
     "lib/deskHome.js","lib/compaction.js","lib/threadHistory.js","lib/versionReader.js","lib/sessionUsage.js","ui/desk.home.js","ui/desk.home.css","ui/desk.home.html","assets/WindowDock.exe",
     "scripts/Start-WindowDock.ps1","scripts/Install-WindowDock.ps1","scripts/Fit-Desk.ps1",

@@ -46,6 +46,21 @@ async function launch(name){
     // endpoints separately to the coordinator. Keep actual local paths.
     const real=board.machine;
     const endpoint={name,root,home,owner,projects,real,user:board.user,id:name,machine:name,
+        async checkExecutor(){
+            const lib=require.resolve("../lib/executorSocket");
+            const wrapper='const {spawn}=require("node:child_process");require(process.argv[1]).serveStdio(spawn(process.argv[2],["exec-server","--listen","stdio"],{windowsHide:true,stdio:["pipe","pipe","ignore"]}))';
+            const proc=spawn(process.execPath,["-e",wrapper,lib,exe],{cwd:root,env,windowsHide:true});
+            const end=new Promise(resolve=>proc.once("close",resolve));
+            children.push({child:proc,closed:end});proc.stderr.resume();
+            const session=await require(lib).adapter(proc);
+            const envs=new (require("../lib/remoteWorkspace").Environments)(owner,async()=>session);
+            try{
+                const link={machine:name,user:board.user,cwd:root};
+                const [r]=await envs.connect(link);
+                assert.equal(r.cwd,root);
+                console.log("OK · authenticated local adapter and native exec-server via standard input/output");
+            }finally{envs.close();await end;}
+        },
         async call(p){
             const r=await call(p.op==="route"?{...p,project:{...p.project,machine:real}}:p);
             if(p.op==="prepare"&&r.project.machine===real)r.project.machine=name;
@@ -123,6 +138,7 @@ async function main(){
     assert.equal(fs.readFileSync(path.join(after.cwd,"example.txt"),"utf8"),"alpha");
     assert.ok(fs.existsSync(path.join(link.cwd,"example.txt")));
     assert.deepEqual(await source.call({op:"inspect",tx:moved.tx,id:chat.id,target:false}),{id:chat.id,archived:true});
+    await source.checkExecutor();
     for(const e of restarted)await e.stop();
     console.log("OK · move project only, same Codex owner, former SSH project becomes local");
 }
