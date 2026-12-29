@@ -10,7 +10,7 @@ function prepareRouter(dir,config){
     if(fs.existsSync(path.resolve(__dirname,"../assets/CodexHandoff.exe"))){
         return path.dirname(require("../lib/setup").stage(dir,config));
     }
-    for(const file of ["deskRuntime.js","codexInstall.js","run.js","router.js","panelRoutes.js","model.js","deskHost.js","continuity.js","deskActivity.js","deskStatus.js","deskProfile.js","deskActions.js","remoteImages.js","diagnose.js"]){
+    for(const file of ["deskRuntime.js","codexInstall.js","run.js","router.js","panelRoutes.js","model.js","deskHost.js","compaction.js","continuity.js","deskActivity.js","deskStatus.js","deskProfile.js","deskActions.js","remoteImages.js","diagnose.js"]){
         fs.copyFileSync(path.resolve(__dirname,"../lib",file),path.join(dir,file));
     }
     fs.writeFileSync(path.join(dir,"config.json"),JSON.stringify(config));
@@ -58,7 +58,9 @@ function harness(t,auto=false){
         'if(method==="test/approval"){global.question=p.threadId;tell({id:0,method:"item/fileChange/requestApproval",params:{threadId:p.threadId,turnId:"turn"}});}',
         'if(method==="thread/list")return tell({id,result:{data:[{id:p.searchTerm||label+(p.cursor?"2":""),cwd:label,name:"Чат",updatedAt:2}],nextCursor:(!p.cursor&&label!=="local")?"token":null}});',
         'if(method==="model/list")return tell({id,result:{data:[{model:label==="local"?"local-model":"desktop",supportedReasoningEfforts:[{reasoningEffort:"high"}]}]}});',
-        'if(method==="handoff/watch"){tell({id,result:{ok:true}});const n=flag("handoff-next");if(fs.existsSync(n))tell({method:"handoff/progress",params:{threadId:p.threadId,state:"ready",next:fs.readFileSync(n,"utf8")}});return;}',
+        'if(method==="handoff/watch"){if(p.threshold!==0||p.compactAt!==80)throw Error("legacy trigger");tell({id,result:{ok:true,compaction:{count:1,streak:0,history:[]}}});',
+        'tell({method:"handoff/progress",params:{threadId:p.threadId,state:"context",compaction:{count:2,streak:0,history:[{before:93,after:14,ignore:"private"}]}}});',
+        'const n=flag("handoff-next");if(fs.existsSync(n))tell({method:"handoff/progress",params:{threadId:p.threadId,state:"ready",next:fs.readFileSync(n,"utf8")}});return;}',
         'if(method==="thread/read")return tell({id,result:{thread:{id:p.threadId,cwd:label}}});',
         'if(method==="thread/resume"&&p.delay){global.late=()=>tell({id,result:{thread:{id:p.threadId,cwd:label,status:{type:"active",activeFlags:["waitingOnApproval"]}}}});return;}',
         'if(method==="thread/unsubscribe"&&global.late){tell({id,result:{status:"unsubscribed"}});global.late();global.late=null;return;}',
@@ -106,6 +108,8 @@ test("verified remote successor inherits original device, choice and scoped acti
     for(let i=0;i<30&&!readActivity(runtime).get(id)?.next;i++)await new Promise(r=>setTimeout(r,90));
     const r=readActivity(runtime).get(id);
     assert.equal(r?.next,next);assert.equal(r.host,host);
+    assert.equal(r.compaction.count,2);
+    assert.deepEqual(r.compaction.history,[{before:93,after:14}]);
     assert.equal(reader(runtime,[peer]).panelHost(next),1);
     assert.equal(getChoice(runtime,host,next).model,"desktop");
     assert.equal((await rpc("thread/read",{threadId:next})).thread.cwd,"Рабочий");

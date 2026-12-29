@@ -8,17 +8,23 @@ const os=require("node:os"),path=require("node:path"),fs=require("node:fs");
 const {requireDesktop,desktopError,serverCommand}=require("../lib/transport");
 const {reason}=require("../lib/diagnose");
 const {status,describe,setChoice,getChoice,prepareTurn}=require("../lib/deskStatus");
-test("context meter shows measured usage, warns at the configured threshold and handles unknown data",()=>{
+test("context meter shows measured usage, completed compactions and a warning only when transfer is due",()=>{
     const {contextMeter}=require("../lib/deskPlus");
     const meter=(contextPercent,threshold=80)=>contextMeter({contextPercent},threshold);
     assert.equal(meter(undefined).text,"▱▱▱▱▱ —");
     assert.equal(meter(0).text,"▱▱▱▱▱ 0%");
     assert.equal(meter(42).text,"▰▰▱▱▱ 42%");
     assert.equal(meter(79).warning,false);
-    assert.equal(meter(80).warning,true);
+    assert.equal(meter(80).warning,false);
     assert.equal(meter(80,90).warning,false);
     assert.equal(meter(105).text,"▰▰▰▰▰ 105%");
     assert.match(meter(10,0).tooltip,/отключён/);
+    const stats={count:14,history:[{before:96,after:81},{before:95,after:83}],streak:2};
+    const high=contextMeter({contextPercent:86,compaction:stats},80);
+    assert.match(high.text,/86%.*14/);assert.match(high.tooltip,/96% → 81%/);assert.equal(high.warning,true);
+    assert.equal(contextMeter({contextPercent:95,compaction:{...stats,streak:1}},80).warning,false);
+    assert.match(meter(96,100).tooltip,/только при исчерпании/);
+    assert.match(contextMeter({legacy:true},80).tooltip,/обновите/);
 });
 test("initial usage stays with its chat and cannot overwrite a newer sample",()=>{
     const live=require("../lib/deskActivity").activity(os.tmpdir(),()=>{},{});

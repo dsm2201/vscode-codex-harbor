@@ -43,7 +43,7 @@ async function run(){
     owner.clients.add(viewer);owner.clients.add(bridge);
     const watch=t=>{
         viewer.chats.add(t.id);owner.metadata.set(t.id,{cwd:t.cwd});
-        owner.fromClient(viewer,{id:"watch",method:"handoff/watch",params:{threadId:t.id,threshold:80}});
+        owner.fromClient(viewer,{id:"watch",method:"handoff/watch",params:{threadId:t.id,threshold:0,compactAt:80}});
         const reply=messages.at(-1);
         assert.ok(reply.id==="watch"&&reply.result?.ok);
         return reply.result;
@@ -56,9 +56,42 @@ async function run(){
         const threadId=t.id;
         watch(t);
         const row=owner.memory.rows.get(threadId);
-        const {turn}=await call("turn/start",{threadId,cwd,input:[{type:"text",text:"QA",text_elements:[]}],sandboxPolicy:{type:"readOnly",networkAccess:false}});
-        // Deterministic threshold independent of the installed model's window.
-        owner.memory.event({method:"thread/tokenUsage/updated",params:{threadId,turnId:turn.id,tokenUsage:{last:{totalTokens:80},modelContextWindow:100}}});
+        const prompt=async()=>{
+            const {turn}=await call("turn/start",{threadId,cwd,input:[{type:"text",text:"QA",text_elements:[]}],sandboxPolicy:{type:"readOnly",networkAccess:false}});
+            await waitFor(()=>row.turn===turn.id&&row.status==="готово");
+        };
+        async function waitFor(test){
+            for(let n=0;n<150&&!test();n++)await new Promise(r=>setTimeout(r,100));
+            assert.ok(test(),messages.map(m=>m.method+" "+(m.params?.state||m.params?.item?.type||"")).join(", "));
+        }
+        await prompt();
+        const usage=n=>{
+            const modelContextWindow=row.compaction.last?.window||100;
+            owner.memory.event({method:"thread/tokenUsage/updated",params:{threadId,turnId:row.turn,
+                tokenUsage:{last:{totalTokens:Math.ceil(n*modelContextWindow/100)},modelContextWindow}}});
+        };
+        usage(96);
+        assert.equal(row.high,false);
+        await call("thread/compact/start",{threadId});
+        await waitFor(()=>row.compaction.count===1&&row.status==="готово");
+        assert.equal(row.next,undefined);assert.equal(row.high,false);
+        assert.ok(Number.isInteger(row.compaction.history[0].after)&&row.compaction.history[0].after<80);
+        console.log("CLI compact",row.compaction.count,"post",row.compaction.history[0].after,
+            messages.filter(m=>m.params?.item?.type==="contextCompaction"||m.method==="thread/compacted").map(m=>m.method));
+        await prompt();
+        await call("thread/compact/start",{threadId});
+        await waitFor(()=>row.compaction.count===2&&row.status==="готово");
+        assert.equal(row.next,undefined);assert.equal(row.high,false);
+        assert.ok(Number.isInteger(row.compaction.history[0].after)&&row.compaction.history[0].after<80);
+        console.log("CLI compact",row.compaction.count,"post",row.compaction.history[0].after);
+        await prompt();
+        const originalRequests=requests;
+        // Inject two residuals after the real CLI turn. The DB, queue, transfer and archive are real.
+        for(const [id,n] of [["first",82],["second",81]]){
+            const item={type:"contextCompaction",id};
+            const emit=method=>owner.memory.event({method,params:{threadId,turnId:row.turn,item}});
+            usage(95);emit("item/started");usage(n);emit("item/completed");
+        }
         for(let n=0;n<150&&!row.next;n++)await new Promise(r=>setTimeout(r,100));
         const next=row.next;
         assert.ok(next,messages.map(m=>m.method+" "+(m.params?.state||"")).join(", "));
@@ -76,7 +109,7 @@ async function run(){
         assert.deepEqual(await list(false),[next]);
         assert.deepEqual(await list(true),[threadId]);
         assert.ok(messages.some(m=>m.method==="thread/archived"&&m.params.threadId===threadId));
-        assert.equal(requests,2);
+        assert.equal(requests,originalRequests+1);
         console.log({localResponses:requests,active:1,archived:1});
     }finally{
         const closed=once(engine.child,"close");

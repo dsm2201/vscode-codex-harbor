@@ -26,7 +26,7 @@ function harbor(page,token){
             if(["repo","releases"].includes(action))return act("link",{key:action});
             if(action)act(action);
         });
-        for(const v of [0,60,70,75,80,85,90,95])byId("transfer").add(new Option(v?v+" %":"Выкл.",String(v)));
+        for(const v of [0,60,70,75,80,85,90,95,100])byId("transfer").add(new Option(v===100?"Только при исчерпании":v?v+" %":"Выкл.",String(v)));
         byId("transfer").onchange=e=>act("transfer",{value:Number(e.target.value)});
         byId("archive").onchange=e=>act("archive",{value:e.target.checked});
         byId("auto").onchange=e=>act("updateAuto",{enabled:e.target.checked});
@@ -50,6 +50,9 @@ function harbor(page,token){
             byId("changes").textContent="Что изменилось в "+(m.code==="available"?m.target:m.version);
             byId("notes").textContent=m.code==="available"?(m.notes||"Автор не добавил описание выпуска."):data.changes;
             byId("transfer").value=String(data.transfer);
+            byId("transfer-info").textContent=data.transfer===0?"Автоперенос и наблюдение за сжатиями отключены.":
+                data.transfer===100?"Новый чат откроется только при окончательной ошибке переполнения контекста.":
+                "Если два сжатия подряд оставят занятыми хотя бы "+data.transfer+" % контекста, Harbor перенесёт чат после ответа. При исчерпании контекста ждать сжатий не нужно.";
             byId("archive").checked=data.archive;
             const detail=(mode,desc)=>({external:"Подключено отдельное расширение",pending:"Подготовка…",internal:desc,error:"Требуется проверка"})[mode];
             byId("profiles-status").textContent=detail(profileMode,"Профили, лимиты и вход");

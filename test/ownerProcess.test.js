@@ -10,7 +10,7 @@ test("detached desktop process handles a lost pipe, restores approval and finish
  {skip:process.platform!=="win32",timeout:18000},async t=>{
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),"handoff-disconnect-"));
     const env={...process.env,HANDOFF_SESSION:"51",LOCALAPPDATA:dir,HANDOFF_PROFILE_HOME:"",HANDOFF_CODEX:process.execPath};
-    for(const f of ["chatProjects.js","continuity.js","model.js","deskRuntime.js","deskActivity.js"])fs.copyFileSync(path.resolve(__dirname,"../lib",f),path.join(dir,f));
+    for(const f of ["chatProjects.js","compaction.js","continuity.js","model.js","deskRuntime.js","deskActivity.js"])fs.copyFileSync(path.resolve(__dirname,"../lib",f),path.join(dir,f));
     fs.writeFileSync(path.join(dir,"codexInstall.js"),[
         'const test={exe:process.execPath,identity:"fixture",version:"0.0.1",missing:[]};',
         'exports.inspect=exports.resolveCodex=()=>test; exports.cliVersion=async()=>"0.0.1";'
@@ -85,7 +85,7 @@ test("Windows pipes: two clients survive a background binary replacement and kee
     const first=install("31.1.1");
     const env={...process.env,HANDOFF_SESSION:"61",LOCALAPPDATA:dir,HANDOFF_PROFILE_HOME:"",HANDOFF_CODEX:path.join(first,"codex.exe")};
     const file=location(env);
-    for(const f of ["model","chatProjects","continuity","deskActivity","codexInstall","deskRuntime","deskHost"]){
+    for(const f of ["model","chatProjects","compaction","continuity","deskActivity","codexInstall","deskRuntime","deskHost"]){
         let src=fs.readFileSync(require.resolve("../lib/"+f),"utf8");
         if(f==="deskRuntime"){
             src=src.replace("spawn(install.exe,args,","spawn(process.execPath,["+JSON.stringify(engine)+",install.version],")

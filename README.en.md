@@ -18,6 +18,12 @@ The dedicated Desk workspace opens a searchable list of local chats. Click a row
 
 For an existing local VS Code and two-RDP setup, update WindowDock on each computer with the installed extension's `scripts/Install-WindowDock.ps1`. The shortcut can then show the list again in running Desk windows. Resizing does not trigger a new selection.
 
+## Context handoff
+
+Hover over the Desk context meter to see the number of compactions observed since monitoring started in Harbor 2.2.0 or later, plus usage before and after the last three. A dash means a reading was unavailable.
+
+Codex can compact a conversation repeatedly. By default, Harbor waits until two consecutive compactions at the same window size each leave at least 80% in use, then starts a new chat after the reply. A lower result resets the sequence. This is a Harbor heuristic. To wait for a terminal context overflow, choose **Только при исчерпании** in **Обзор**. That error also triggers handoff in the default mode. **Выкл.** disables monitoring. Changes take effect when the window restarts.
+
 ## Updates
 
 The download icon opens release notes and the update action. Harbor checks GitHub Releases every 12 hours. Automatic installation is opt-in. The extension verifies signed packages before requesting installation from VS Code. Reload the window after active tasks finish.

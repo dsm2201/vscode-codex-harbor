@@ -42,9 +42,17 @@ function fixture(t){
     });
     return {dir,key,next,turn,cwd,events,opt,calls,c,watch,create,emit,usage,finish,count};
 }
-test("80 percent at a safe boundary creates one verified summary, even after 300 overlapping calls",async t=>{
+function compact(f,after,order="before",id=randomUUID()){
+    const item={id,type:"contextCompaction"};
+    f.usage(95);f.emit("item/started",{item});
+    if(order==="before")f.usage(after);
+    f.emit("item/completed",{item});
+    if(order==="after")f.usage(after);
+    return item;
+}
+test("two high post-compaction readings create one verified summary even after 300 overlapping calls",async t=>{
     const f=fixture(t);
-    f.usage(80);await sleep(25);assert.equal(f.calls.length,0);
+    compact(f,82);compact(f,80,"after");await sleep(25);assert.equal(f.calls.length,0);
     f.finish();await sleep(65);
     await Promise.all(Array.from({length:300},()=>f.c.move(f.key)));
     assert.equal(f.count("thread/start"),1);assert.equal(f.count("turn/start"),1);
@@ -96,6 +104,8 @@ test("resuming the source in place re-arms transfer only for new work and preser
     assert.equal(reopened.high,false);
     send("thread/tokenUsage/updated",{tokenUsage:{last:{totalTokens:85},modelContextWindow:100}});
     assert.equal(f.count("turn/start"),1);
+    const source={emit:send,usage:n=>send("thread/tokenUsage/updated",{tokenUsage:{last:{totalTokens:n},modelContextWindow:100}})};
+    compact(source,82);compact(source,81);
     send("turn/completed",{turn:{id,status:"completed"}});
     await Promise.all([after.move(key),after.move(key)]);
     await sleep(35);
@@ -177,12 +187,100 @@ test("manual start, mismatched cwd, interrupted turn, queue and pending approval
     }
     await f.c.move(f.key,true);assert.equal(f.count("turn/start"),1);
 });
-test("compaction marker retained through a short next sample, stale and invalid samples ignored",async t=>{
+test("successful compactions can keep freeing space indefinitely, stale and invalid samples ignored",async t=>{
     const f=fixture(t);
     f.usage(-1);f.usage(NaN);f.emit("thread/tokenUsage/updated",{turnId:"previous",tokenUsage:{last:{totalTokens:99},modelContextWindow:100}});
     assert.equal(f.c.rows.get(f.key).high,false);
-    f.emit("item/started",{item:{type:"contextCompaction"}});f.usage(5);f.finish();await sleep(65);
-    assert.equal(f.count("turn/start"),1);
+    for(let i=0;i<40;i++)compact(f,10+i%6,i%2?"before":"after");
+    f.usage(96);f.finish();await sleep(65);
+    assert.equal(f.count("turn/start"),0);
+    const c=f.c.rows.get(f.key).compaction;
+    assert.equal(c.count,40);assert.equal(c.history.length,3);assert.equal(c.seen.length,32);
+});
+test("an ordinary high reading and an old high flag do not start a transfer on resume",async t=>{
+    const f=fixture(t);
+    f.usage(86);f.finish();await sleep(35);
+    assert.equal(f.count("thread/start"),0);
+    const d=f.c.rows.get(f.key);delete d.compaction;d.high=true;f.c.store(d);
+    const restored=f.create();f.watch(restored);
+    await sleep(40);assert.equal(restored.rows.get(f.key).high,false);
+    assert.equal(f.count("thread/start"),0);
+});
+test("restart preserves a weak compaction and waits for a new one in another turn",async t=>{
+    const f=fixture(t);
+    compact(f,80);f.finish();await sleep(35);
+    assert.equal(f.count("thread/start"),0);
+    const restored=f.create();f.watch(restored);
+    const d=restored.rows.get(f.key),turn=f.opt.turn=randomUUID();
+    const emit=(method,p)=>restored.event({method,params:{threadId:f.key,turnId:turn,...p}});
+    emit("turn/started",{turn:{id:turn}});
+    const usage=n=>emit("thread/tokenUsage/updated",{tokenUsage:{last:{totalTokens:n},modelContextWindow:100}});
+    usage(97);assert.equal(d.compaction.count,1);
+    compact({emit,usage},82,"after");assert.equal(d.compaction.count,2);
+    assert.equal(f.count("thread/start"),0);
+    emit("turn/completed",{turn:{id:turn,status:"completed"}});
+    await sleep(65);assert.equal(f.count("thread/start"),1);
+});
+test("new and deprecated notices deduplicate, an incomplete or failed operation is not counted",async t=>{
+    const f=fixture(t),d=f.c.rows.get(f.key);
+    const item=compact(f,20);f.emit("thread/compacted",{});f.emit("item/completed",{item});
+    assert.equal(d.compaction.count,1);
+    const two={id:randomUUID(),type:"contextCompaction"};
+    f.usage(96);f.emit("item/started",{item:two});f.emit("thread/compacted",{});f.emit("item/completed",{item:two});f.usage(13);
+    assert.equal(d.compaction.count,2);
+    assert.equal(d.compaction.history[0].after,13);
+    const bad={id:randomUUID(),type:"contextCompaction"};
+    f.emit("item/started",{item:bad});f.emit("item/completed",{item:{...bad,status:"failed"}});
+    f.emit("item/started",{item:{...bad,id:randomUUID()}});f.finish();await sleep(35);
+    assert.equal(d.compaction.count,2);assert.equal(f.count("thread/start"),0);
+});
+test("a useful compaction, missing data, changed model window or a later correction resets the streak",async t=>{
+    for(const mode of ["useful","missing","window","lower","interrupted","queued","higher threshold"]){
+        const f=fixture(t);
+        if(mode==="higher threshold")f.c.watch({id:f.key,cwd:f.cwd},90);
+        compact(f,82);
+        if(mode==="useful")compact(f,14);
+        if(mode==="missing")compact(f,null,"missing");
+        if(mode==="window")f.emit("thread/tokenUsage/updated",{tokenUsage:{last:{totalTokens:190},modelContextWindow:200}});
+        compact(f,83);
+        if(mode==="lower")f.usage(11);
+        if(mode==="queued")f.opt.queued=true;
+        f.finish(mode==="interrupted"?"interrupted":"completed");
+        await sleep(40);assert.equal(f.count("thread/start"),0,mode);
+    }
+});
+test("replayed usage during compaction cannot trigger, distinct token counts with the same percent can",async t=>{
+    for(const delta of [0,1]){
+        const f=fixture(t);
+        const sample=totalTokens=>f.emit("thread/tokenUsage/updated",{tokenUsage:{last:{totalTokens},modelContextWindow:10000}});
+        for(let i=0;i<2;i++){
+            const item={id:randomUUID(),type:"contextCompaction"};
+            sample(8950);f.emit("item/started",{item});
+            sample(8950);
+            if(i===0)sample(8950-delta);
+            f.emit("item/completed",{item});
+            if(i===1)sample(8950-delta);
+        }
+        f.finish();await sleep(65);
+        assert.equal(f.count("thread/start"),delta);
+        assert.equal(f.c.rows.get(f.key).compaction.history[0].after,delta?89:undefined);
+    }
+});
+test("only terminal context exhaustion overrides normal results, including limit-only mode",async t=>{
+    for(const [status,code,retry,wanted] of [["failed","contextWindowExceeded",false,1],["failed","contextWindowExceeded",true,0],
+        ["interrupted","contextWindowExceeded",false,0],["failed","usageLimitExceeded",false,0],["completed",null,false,0]]){
+        const f=fixture(t);
+        f.c.watch({id:f.key,cwd:f.cwd},100);
+        f.emit("error",{willRetry:true,error:{codexErrorInfo:"contextWindowExceeded"}});
+        compact(f,85);compact(f,90);
+        f.emit("turn/completed",{turn:{id:f.turn,status,error:{codexErrorInfo:code,willRetry:retry}}});
+        await sleep(65);
+        assert.equal(f.count("turn/start"),wanted,status+":"+code);
+    }
+});
+test("an effective late sample cancels a scheduled transfer",async t=>{
+    const f=fixture(t);compact(f,82);compact(f,80);f.finish();f.usage(12);
+    await sleep(65);assert.equal(f.count("thread/start"),0);
 });
 test("lost turn/start response, verify existing receipt from history after restart without a new submission",async t=>{
     const f=fixture(t);f.opt.lostAck=true;f.finish();await f.c.move(f.key,true);
@@ -222,7 +320,7 @@ test("nested SSH handles pipes without changing desktop or custom-key transport"
     assert.equal(pipeSSH({},{...env,HOME:"other"},()=>true),sshExe);
 });
 test("disable monitoring clears the outstanding timer",async t=>{
-    const f=fixture(t);f.usage(81);f.finish();f.c.watch({id:f.key,cwd:f.cwd},0);await sleep(30);
+    const f=fixture(t);compact(f,81);compact(f,83);f.finish();f.c.watch({id:f.key,cwd:f.cwd},0);await sleep(30);
     assert.equal(f.count("thread/start"),0);
 });
 
@@ -230,7 +328,7 @@ test("project context hint survives the read-only summary and does not send an e
     const f=fixture(t);
     let inherited;
     f.c.projects={inherit:(k,t)=>{inherited=[k,t.id]},context:cwd=>({cwd,skill:"sample",context:".ai/PROJECT_CONTEXT.md"})};
-    f.usage(90);f.finish();await f.c.move(f.key);
+    compact(f,80);compact(f,81);f.finish();await f.c.move(f.key);
     const turns=f.calls.filter(c=>c.method==="turn/start");
     assert.equal(turns.length,1);
     assert.equal(turns[0].p.sandboxPolicy.type,"readOnly");

@@ -3,7 +3,7 @@
   "displayName": "Codex Harbor",
   "description": "Accounts, chat history, project skills and multi-PC workspaces for Codex in VS Code on Windows x64.",
   "publisher": "dsm2201",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "author": "dsm2201",
   "repository": {
     "type": "git",
@@ -79,10 +79,11 @@
               80,
               85,
               90,
-              95
+              95,
+              100
             ],
             "scope": "application",
-            "description": "Перенос в новый чат после завершения ответа при заполнении контекста в процентах. 0 отключает наблюдение. Применяется при новом запуске окна. Перенос использует один запрос Codex."
+            "description": "Занято после двух сжатий подряд, в процентах. Перенос после завершения ответа или при окончательной ошибке переполнения. 100 — только при исчерпании контекста. 0 отключает наблюдение. Применяется при новом запуске окна. Перенос использует один запрос Codex."
           },
           "codexHandoff.archiveAfterTransfer": {
             "type": "boolean",
