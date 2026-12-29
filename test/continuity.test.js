@@ -143,6 +143,24 @@ test("only the newly verified, attached pair may archive once, even with concurr
     assert.equal((await f.archive()).archived,false);
     assert.equal(f.count("turn/start"),1);
 });
+test("a systemError source may retire only after the same terminal overflow is confirmed twice",async t=>{
+    const f=await archiveFixture(t);
+    const read=f.c.read.bind(f.c),history=f.c.history.bind(f.c);
+    let target="idle",code="contextWindowExceeded",retry=false;
+    f.c.read=async id=>({...await read(id),status:{type:id===f.key?"systemError":target}});
+    f.c.history=id=>id===f.key?[{id:f.turn,status:"failed",error:{codexErrorInfo:code,willRetry:retry}}]:history(id);
+    assert.equal((await f.archive()).archived,false);
+    const d=f.c.rows.get(f.key);
+    d.compaction.exhausted=true;
+    code="usageLimitExceeded";assert.equal((await f.archive()).archived,false);
+    code="contextWindowExceeded";retry=true;assert.equal((await f.archive()).archived,false);
+    retry=false;target="systemError";assert.equal((await f.archive()).archived,false);
+    target="idle";f.opt.queued=true;assert.equal((await f.archive()).archived,false);
+    f.opt.queued=false;d.turn=randomUUID();assert.equal((await f.archive()).archived,false);
+    assert.equal(f.count("thread/archive"),0);
+    d.turn=f.turn;assert.equal((await f.archive()).archived,true);
+    assert.equal(f.count("thread/archive"),1);
+});
 test("skip archive for changed history, queue, approval, wrong chat, detached viewer or old link",async t=>{
     const f=await archiveFixture(t);
     for(const params of [{next:randomUUID()},{threadId:randomUUID()},{cwd:"D:\\another"}])

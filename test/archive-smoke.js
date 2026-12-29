@@ -6,16 +6,25 @@ const {Engine}=require("../lib/deskRuntime");
 const {Owner}=require("../lib/deskHost");
 const {once}=require("node:events");
 const exe=process.argv[2];
+const limit=process.argv.includes("--limit"),manual=process.argv.includes("--manual");
+const automatic=!manual&&!limit;
 assert.ok(exe&&fs.existsSync(exe),"Pass the installed codex.exe path");
 let requests=0;
 const server=http.createServer((req,res)=>{
     req.resume();
     if(!req.url.endsWith("/v1/responses")){res.writeHead(404);res.end();return;}
     requests++;
+    if(limit&&requests===2){
+        res.writeHead(400,{"Content-Type":"application/json"});
+        res.end(JSON.stringify({error:{code:"context_length_exceeded",type:"invalid_request_error",param:"input",
+            message:"This model has exceeded its maximum context length."}}));
+        return;
+    }
+    const used=automatic&&[1,3].includes(requests)?245000:300;
     res.writeHead(200,{"Content-Type":"text/event-stream","Cache-Control":"no-cache"});
     const item={id:"msg_"+requests,type:"message",role:"assistant",content:[{type:"output_text",text:"QA answer",annotations:[]}],status:"completed"};
     const response={id:"r_"+requests,object:"response",model:"gpt-5.4",created_at:Math.floor(Date.now()/1000),status:"completed",
-        output:[item],usage:{input_tokens:300,output_tokens:2,total_tokens:302}};
+        output:[item],usage:{input_tokens:used,output_tokens:2,total_tokens:used+2}};
     for(const x of [
         {type:"response.created",response:{...response,status:"in_progress",output:[]}},
         {type:"response.output_item.added",output_index:0,item:{...item,content:[],status:"in_progress"}},
@@ -33,7 +42,7 @@ async function run(){
         USERPROFILE:cwd,HOME:cwd,CODEX_HOME:cwd,CODEX_SQLITE_HOME:cwd,HTTP_PROXY:base,HTTPS_PROXY:base};
     const args=["-c","sqlite_home="+JSON.stringify(cwd.replaceAll("\\","/")),"-c","analytics.enabled=false",
         "-c",'model_provider="fixture"',"-c",'model_providers.fixture={ name="fixture", base_url="'+base+'/v1", wire_api="responses", stream_max_retries=0, request_max_retries=0 }',
-        "app-server"];
+        "-c","model_auto_compact_token_limit=200000","app-server"];
     const messages=[];
     const owner=new Owner(m=>engine.send(m),path.join(cwd,"notes"));
     const engine=new Engine({exe},args,env,(_,m)=>owner.fromCodex(m),()=>{});
@@ -43,7 +52,7 @@ async function run(){
     owner.clients.add(viewer);owner.clients.add(bridge);
     const watch=t=>{
         viewer.chats.add(t.id);owner.metadata.set(t.id,{cwd:t.cwd});
-        owner.fromClient(viewer,{id:"watch",method:"handoff/watch",params:{threadId:t.id,threshold:0,compactAt:80}});
+        owner.fromClient(viewer,{id:"watch",method:"handoff/watch",params:{threadId:t.id,threshold:0,compactAt:limit?100:80}});
         const reply=messages.at(-1);
         assert.ok(reply.id==="watch"&&reply.result?.ok);
         return reply.result;
@@ -56,42 +65,49 @@ async function run(){
         const threadId=t.id;
         watch(t);
         const row=owner.memory.rows.get(threadId);
-        const prompt=async()=>{
+        const prompt=async(status="готово")=>{
             const {turn}=await call("turn/start",{threadId,cwd,input:[{type:"text",text:"QA",text_elements:[]}],sandboxPolicy:{type:"readOnly",networkAccess:false}});
-            await waitFor(()=>row.turn===turn.id&&row.status==="готово");
+            await waitFor(()=>row.turn===turn.id&&row.status===status);
         };
         async function waitFor(test){
             for(let n=0;n<150&&!test();n++)await new Promise(r=>setTimeout(r,100));
             assert.ok(test(),messages.map(m=>m.method+" "+(m.params?.state||m.params?.item?.type||"")).join(", "));
         }
-        await prompt();
         const usage=n=>{
             const modelContextWindow=row.compaction.last?.window||100;
             owner.memory.event({method:"thread/tokenUsage/updated",params:{threadId,turnId:row.turn,
                 tokenUsage:{last:{totalTokens:Math.ceil(n*modelContextWindow/100)},modelContextWindow}}});
         };
-        usage(96);
+        await prompt();
         assert.equal(row.high,false);
-        await call("thread/compact/start",{threadId});
-        await waitFor(()=>row.compaction.count===1&&row.status==="готово");
-        assert.equal(row.next,undefined);assert.equal(row.high,false);
-        assert.ok(Number.isInteger(row.compaction.history[0].after)&&row.compaction.history[0].after<80);
-        console.log("CLI compact",row.compaction.count,"post",row.compaction.history[0].after,
-            messages.filter(m=>m.params?.item?.type==="contextCompaction"||m.method==="thread/compacted").map(m=>m.method));
-        await prompt();
-        await call("thread/compact/start",{threadId});
-        await waitFor(()=>row.compaction.count===2&&row.status==="готово");
-        assert.equal(row.next,undefined);assert.equal(row.high,false);
-        assert.ok(Number.isInteger(row.compaction.history[0].after)&&row.compaction.history[0].after<80);
-        console.log("CLI compact",row.compaction.count,"post",row.compaction.history[0].after);
-        await prompt();
-        const originalRequests=requests;
-        // Inject two residuals after the real CLI turn. The DB, queue, transfer and archive are real.
-        for(const [id,n] of [["first",82],["second",81]]){
-            const item={type:"contextCompaction",id};
-            const emit=method=>owner.memory.event({method,params:{threadId,turnId:row.turn,item}});
-            usage(95);emit("item/started");usage(n);emit("item/completed");
+        if(limit){
+            await prompt("лимит контекста");
+            assert.equal(row.compaction.exhausted,true);
+            assert.equal(row.compaction.count,0);
+            console.log("CLI contextWindowExceeded",(await owner.memory.read(threadId)).status.type);
+        }else{
+            for(let i=1;i<=2;i++){
+                if(manual){
+                    usage(96);
+                    assert.equal(row.high,false);
+                    await call("thread/compact/start",{threadId});
+                    await waitFor(()=>row.compaction.count===i&&row.status==="готово");
+                }else await prompt();
+                assert.equal(row.compaction.count,i);
+                assert.equal(row.next,undefined);assert.equal(row.high,false);
+                const {before,after}=row.compaction.history[0];
+                assert.ok(before>=80&&Number.isInteger(after)&&after<80);
+                console.log("CLI",manual?"manual":"automatic",i,{before,after});
+                if(manual)await prompt();
+            }
+            // Inject two weak results after the real CLI turn. The DB, queue, transfer and archive are real.
+            for(const [id,n] of [["first",82],["second",81]]){
+                const item={type:"contextCompaction",id};
+                const emit=method=>owner.memory.event({method,params:{threadId,turnId:row.turn,item}});
+                usage(95);emit("item/started");usage(n);emit("item/completed");
+            }
         }
+        const originalRequests=requests;
         for(let n=0;n<150&&!row.next;n++)await new Promise(r=>setTimeout(r,100));
         const next=row.next;
         assert.ok(next,messages.map(m=>m.method+" "+(m.params?.state||"")).join(", "));
