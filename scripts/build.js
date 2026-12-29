@@ -10,7 +10,7 @@ fs.mkdirSync(path.join(cwd,"lib/ws/lib"),{recursive:true});
 for(const name of require("../lib/executorSocket").files)
     fs.copyFileSync(path.join(ws,name),path.join(cwd,"lib/ws",name));
 execFileSync(path.join(process.env.SystemRoot,"Microsoft.NET","Framework64","v4.0.30319","csc.exe"),["/nologo","/optimize+","/target:exe","/reference:System.Management.dll","/out:assets\\CodexHandoff.exe","scripts\\MeshLauncher.cs"],opts);
-for(const name of ["HandoffRelay","HandoffDesktop","HandoffView","WindowDock"]){
+for(const name of ["HandoffRelay","HandoffDesktop","HandoffView","WindowDock","SnapshotHost"]){
     execFileSync(path.join(process.env.SystemRoot,"Microsoft.NET","Framework64","v4.0.30319","csc.exe"),
         ["/nologo","/optimize+","/target:"+(name==="HandoffRelay"?"exe":"winexe"),"/out:assets\\"+name+".exe","scripts\\"+name+".cs",
             ...(name==="WindowDock"?["scripts\\DeskFit.cs"]:[]),"/reference:System.Management.dll",...(name==="HandoffRelay"?["scripts\\SessionWatch.cs"]:["HandoffView","WindowDock"].includes(name)?["/reference:System.Drawing.dll","/reference:System.Windows.Forms.dll","/codepage:65001"]:[])],opts);
