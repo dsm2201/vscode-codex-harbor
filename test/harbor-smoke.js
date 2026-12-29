@@ -68,7 +68,8 @@ async function wait(i){
     if(i===6||chats&&i===1)await send("Emulation.setDeviceMetricsOverride",{width:525,height:770,deviceScaleFactor:1,mobile:false});
     await sleep(475);
     const {result:r}=await send("Runtime.evaluate",{expression:'document.querySelector(".part.statusbar")?.innerText',returnByValue:true});
-    console.log("section",i,i===0?r.value:"ok");
+    if(chats&&i===2&&!r.value.includes("42%"))throw Error("Missing context reading: "+r.value);
+    console.log("section",i,i===0||chats&&i===2?r.value:"ok");
     const {data}=await send("Page.captureScreenshot",{format:"png"});
     fs.writeFileSync(path.join(root,i+".png"),Buffer.from(data,"base64"));
     fs.writeFileSync(done+i,"yes");

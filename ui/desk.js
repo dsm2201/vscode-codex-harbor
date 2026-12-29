@@ -38,8 +38,13 @@ function list(s,node){
     if(!h)return;
     if(h.loading&&!h.data.length){node.append(el("div","empty","Загружаю чаты…"));return;}
     if(h.error)node.append(el("div","empty err",h.error));
+    const count=h.data.filter(t=>t.prior).length;
+    if(count)node.append(button(s.history?"Только актуальные":"Показать прежние · "+count,()=>{
+        s.history=!s.history;list(s,node);
+    }));
     let found=0;
     for(const t of h.data){
+        if(t.prior&&!s.history&&s.id!==t.id)continue;
         if(![t.title,t.cwd].join(" ").toLocaleLowerCase().includes(s.search.toLocaleLowerCase().trim()))continue;
         found++;
         const b=button("",()=>{
@@ -53,7 +58,7 @@ function list(s,node){
         b.title=other?"Уже открыт в соседней колонке":t.title+"\n"+t.cwd;
         b.setAttribute("aria-pressed",String(t.id===s.id));
         const when=t.updatedAt?new Date(t.updatedAt*1000).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"";
-        b.append(el("strong","",t.title),el("small","",[t.project,when].filter(Boolean).join(" · ")));
+        b.append(el("strong","",t.title),el("small","",[t.prior?"Прежний":"",t.project,when].filter(Boolean).join(" · ")));
         node.append(b);
     }
     if(!h.error&&!found)node.append(el("div","empty",s.search?"Ничего не найдено":"На этом ПК пока нет чатов"));
@@ -118,7 +123,7 @@ window.addEventListener("message",e=>{
         }
         for(const [i,s] of slots.entries()){
             if(!machine(s)){s.host=hosts[i%hosts.length].id;s.id=null;}
-            if(!s.manual&&!s.id)s.id=machine(s).data.find(t=>!used(t.id,s))?.id||null;
+            if(!s.manual&&!s.id)s.id=machine(s).data.find(t=>!t.prior&&!used(t.id,s))?.id||null;
         }
         render();
     }else if(m.type==="sessions"){

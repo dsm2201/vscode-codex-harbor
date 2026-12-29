@@ -20,6 +20,9 @@ input{padding:8px 0;width:100%;outline:none;min-width:0}
 input::placeholder{color:var(--vscode-input-placeholderForeground)}
 #note,#sign{margin:10px 0 0;color:var(--muted);line-height:1.5}
 #note:empty{display:none}
+#views{display:flex;gap:6px;margin:12px 0 0}
+#views button{font-size:.94em;color:var(--muted);padding:4px 11px}
+#views button[aria-pressed=true]{background:var(--vscode-list-inactiveSelectionBackground);color:var(--vscode-list-inactiveSelectionForeground,var(--vscode-foreground));font-weight:600}
 #login{margin-top:7px;background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
 #login:hover{background:var(--vscode-button-hoverBackground)}
 h2{font-size:.92em;color:var(--muted);font-weight:500;line-height:2;margin:9px 0 3px;padding-left:9px}

@@ -19,6 +19,10 @@
 </div>
 <label><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="6.8" cy="6.8" r="4.7"/><path d="m10.5 10.5 4 4"/></svg>
 <input type="search" id="search" aria-label="Поиск по чатам и проектам" placeholder="Поиск по чатам и проектам" autocomplete="off" spellcheck="false"></label>
+<div id="views" role="group" aria-label="Показать чаты" hidden>
+<button id="recent" aria-pressed="true">Актуальные</button>
+<button id="prior" aria-pressed="false">Прежние</button>
+</div>
 <div id="sign" hidden>Codex запрашивает вход. Откройте ссылку из терминала на устройстве с нужным аккаунтом ChatGPT.
 <button id="login">Получить ссылку и код</button></div>
 <div id="note" role="status">Загружаю чаты…</div>

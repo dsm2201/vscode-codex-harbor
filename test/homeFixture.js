@@ -18,6 +18,9 @@ function prepare({root,user,extensions,dir}){
     const data=["Собрать отчёт за декабрь","Настроить уведомления","Проверить фильтры каталога","Обновить экран настроек","Поиск по истории"]
         .map((title,i)=>({id:require("node:crypto").randomUUID(),title,project:["Notes","Scheduler","Shop"][i%3],
             host:"local",cwd:folder,updatedAt:Math.floor(Date.now()/1000)-i*i*20000}));
+    data[0].family={group:"a".repeat(64),depth:1};
+    data.push({...data[0],id:require("node:crypto").randomUUID(),updatedAt:data[4].updatedAt-5000,
+        title:"Предыдущий отчёт",family:{group:data[0].family.group,depth:0}});
     fs.writeFileSync(path.join(root,"threads"),JSON.stringify(data));
     function inject(root){
         const threads=JSON.parse(fs.readFileSync(path.join(root,"threads")));
@@ -45,6 +48,10 @@ function prepare({root,user,extensions,dir}){
             if(!first)return;
             clearInterval(timer);
             setTimeout(()=>{
+                if(get("views").hidden||document.querySelectorAll(".row").length!==5)return;
+                get("prior").click();
+                if(document.querySelectorAll(".row").length!==1||!chats.textContent.includes("Предыдущий отчёт"))return;
+                get("recent").click();
                 query.value="декабрь";
                 query.dispatchEvent(new Event("input"));
                 if(document.querySelectorAll(".row").length===1)document.querySelector(".row").click();
@@ -73,7 +80,25 @@ function activate(ctx,{root,report,done,workspace}){
             const tabs=()=>win.tabGroups.all.flatMap(g=>g.tabs);
             const list=()=>win.tabGroups.activeTabGroup.activeTab?.label==="Чаты";
             const opened=()=>tabs().length===1&&tabs()[0].input?.uri?.path==="/local/"+data[0].id;
-            await vs.extensions.getExtension(id).activate();
+            const harbor=vs.extensions.getExtension(id);
+            await harbor.activate();
+            const lib=path.join(harbor.extensionPath,"lib");
+            const key=data[0].id,folder=path.join(root,".codex/sessions/2026/01/01");
+            fs.mkdirSync(folder,{recursive:true});
+            const file=path.join(folder,"rollout-2026-01-01T10-30-10-"+key+".jsonl");
+            const event=(type,payload)=>JSON.stringify({timestamp:"2026-01-01T00:00:00Z",type,payload})+"\n";
+            const sample=total_tokens=>event("event_msg",{type:"token_count",info:{
+                last_token_usage:{total_tokens},model_context_window:100}});
+            fs.writeFileSync(file,event("session_meta",{id:key})+sample(91)+event("compacted",{})+
+                sample(12)+sample(92)+event("compacted",{})+sample(14)+sample(42));
+            const history=await require(path.join(lib,"sessionUsage")).readUsage(file,key);
+            assert.equal(history.compaction.count,2);
+            const live=require(path.join(lib,"deskActivity")).activity(root,()=>{},{
+                CODEX_ACCOUNT_PROFILES_HOST_PID:String(process.pid),
+                CODEX_ACCOUNT_PROFILES_HOST_STARTED_AT:String(Date.now()-process.uptime()*1000)});
+            live.note("local",key,"ready");
+            live.event("local",key,{method:"handoff/history",params:{...history,baseline:0}});
+            live.flush();
             await run("workbench.action.closeSidebar");await run("workbench.action.closeAuxiliaryBar");
             for(let i=0;i<2;i++){
                 if(i)fs.writeFileSync(path.join(root,"CodexHandoff/WindowDock/show-chats.id"),"f".repeat(32));

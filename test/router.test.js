@@ -10,7 +10,7 @@ function prepareRouter(dir,config){
     if(fs.existsSync(path.resolve(__dirname,"../assets/CodexHandoff.exe"))){
         return path.dirname(require("../lib/setup").stage(dir,config));
     }
-    for(const file of ["deskRuntime.js","codexInstall.js","run.js","router.js","panelRoutes.js","model.js","deskHost.js","compaction.js","continuity.js","deskActivity.js","deskStatus.js","deskProfile.js","deskActions.js","remoteImages.js","diagnose.js"]){
+    for(const file of ["deskRuntime.js","codexInstall.js","run.js","router.js","panelRoutes.js","model.js","deskHost.js","compaction.js","threadHistory.js","sessionUsage.js","continuity.js","deskActivity.js","deskStatus.js","deskProfile.js","deskActions.js","remoteImages.js","diagnose.js"]){
         fs.copyFileSync(path.resolve(__dirname,"../lib",file),path.join(dir,file));
     }
     fs.writeFileSync(path.join(dir,"config.json"),JSON.stringify(config));

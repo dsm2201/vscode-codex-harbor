@@ -24,7 +24,7 @@ test("context meter shows measured usage, completed compactions and a warning on
     assert.match(high.text,/86%.*14/);assert.match(high.tooltip,/96% → 81%/);assert.equal(high.warning,true);
     assert.equal(contextMeter({contextPercent:95,compaction:{...stats,streak:1}},80).warning,false);
     assert.match(meter(96,100).tooltip,/только при исчерпании/);
-    assert.match(contextMeter({legacy:true},80).tooltip,/обновите/);
+    assert.match(contextMeter({legacy:true},80).tooltip,/прежняя служба/);
 });
 test("initial usage stays with its chat and cannot overwrite a newer sample",()=>{
     const live=require("../lib/deskActivity").activity(os.tmpdir(),()=>{},{});

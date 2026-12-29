@@ -37,6 +37,7 @@ async function run(){
     server.listen(0,"127.0.0.1");
     await once(server,"listening");
     const cwd=fs.mkdtempSync(path.join(os.tmpdir(),"handoff-archive-"));
+    process.env.HANDOFF_PROFILE_HOME=cwd;
     const base="http://127.0.0.1:"+server.address().port;
     const env={SystemRoot:process.env.SystemRoot,Path:process.env.Path,TEMP:cwd,TMP:cwd,APPDATA:cwd,LOCALAPPDATA:cwd,
         USERPROFILE:cwd,HOME:cwd,CODEX_HOME:cwd,CODEX_SQLITE_HOME:cwd,HTTP_PROXY:base,HTTPS_PROXY:base};
@@ -100,6 +101,20 @@ async function run(){
                 console.log("CLI",manual?"manual":"automatic",i,{before,after});
                 if(manual)await prompt();
             }
+            // Reopen through the actual owner without sending any new input.
+            const beforeReopen=requests;
+            owner.fromClient(viewer,{id:"reopen",method:"thread/resume",params:{threadId,excludeTurns:true}});
+            await waitFor(()=>messages.some(m=>m.id==="reopen"));
+            const reopened=messages.find(m=>m.id==="reopen").result.thread;
+            assert.equal(reopened.id,threadId);
+            owner.fromClient(viewer,{id:"readStats",method:"handoff/watch",params:{threadId,threshold:0,compactAt:80,history:true}});
+            assert.equal(messages.find(m=>m.id==="readStats").result.history,true);
+            await waitFor(()=>messages.some(m=>m.params?.state==="history"));
+            const saved=messages.find(m=>m.params?.state==="history").params;
+            assert.equal(saved.compaction.count,2);assert.ok(Number.isInteger(saved.contextPercent));
+            if(automatic)assert.ok(saved.compaction.history.every(r=>Math.floor(r.before)===94&&Math.floor(r.after)===4));
+            assert.equal(requests,beforeReopen);
+            console.log("CLI resume without model request",saved.contextPercent,saved.compaction.history);
             // Inject two weak results after the real CLI turn. The DB, queue, transfer and archive are real.
             for(const [id,n] of [["first",82],["second",81]]){
                 const item={type:"contextCompaction",id};

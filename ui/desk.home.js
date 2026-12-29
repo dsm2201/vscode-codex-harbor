@@ -4,7 +4,8 @@ const get=id=>document.getElementById(id);
 const query=get("search"),chats=get("chats"),note=get("note");
 const clock=new Intl.DateTimeFormat("ru",{hour:"2-digit",minute:"2-digit"});
 const calendar=new Intl.DateTimeFormat("ru",{day:"numeric",month:"short"});
-let historyPage={loading:true,data:[]},busy=false;
+let historyPage={loading:true,data:[]},busy=false,prior=false;
+for(const id of ["recent","prior"])get(id).onclick=()=>{prior=id==="prior";render();};
 const send=(type,id)=>{if(!busy)api.postMessage({type,id});};
 for(const name of ["refresh","more","all","projects","login"])get(name).onclick=()=>send(name);
 function element(tag,text,cls){
@@ -17,8 +18,15 @@ function render(){
     const focused=document.activeElement?.dataset?.id;
     const start=new Date().setHours(0,0,0,0),yesterday=new Date(start);yesterday.setDate(yesterday.getDate()-1);
     chats.replaceChildren();
+    const count=historyPage.data.filter(t=>t.prior).length;
+    if(!count)prior=false;
+    get("views").hidden=!count;
+    get("recent").setAttribute("aria-pressed",String(!prior));
+    get("prior").setAttribute("aria-pressed",String(prior));
+    get("prior").textContent="Прежние · "+count;
     let group,restore;
     for(const t of historyPage.data){
+        if(!!t.prior!==prior)continue;
         if(![t.title,t.project].join(" ").toLocaleLowerCase().includes(filter))continue;
         const stamp=Number(t.updatedAt),date=new Date(stamp<1e12?stamp*1000:stamp);
         const valid=Number.isFinite(date.getTime())&&stamp>0;
