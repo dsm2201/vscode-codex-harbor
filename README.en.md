@@ -37,6 +37,16 @@ Open **Harbor → Задачи** (Tasks) to see chats by computer, approval requ
 - For remote files, configure direct SSH from the Codex machine to the project machine. Update Harbor and Codex on all participants. Harbor 2.5.1 uses Codex exec-server over standard input and output and keeps SSH port forwarding disabled. A restricted card-only connection cannot run this mode. Open remote projects through Harbor. Message queuing is disabled for these chats.
 - Both continuations are checked before archiving the originals. You can turn archiving off under **Обзор**. The original project folders and any published copies are retained. If the connection drops, check the migration log on the initiating PC with **Сверить с Codex**. Verify the archive state, recent messages and files before retrying.
 
+## Skills, projects and DevSync
+
+The built-in library uses the existing ShareCodexSkills records. Disable the separate extension to use the integrated panel. Bind skills to a folder, preview selection using sample text locally, or declare them in AGENTS.md with `Harbor skills — $sample-app $sample-tests`. Harbor can suggest up to two related skills. A new SSH move retains skill names and resolves files on the machine running Codex.
+
+Enable learning for trusted working folders only. Save verified decisions under `## Harbor decisions` in PROJECT_CONTEXT.md. Each line uses `- stable-key | decision | reason | verification`. Keep each field between 4 and 220 characters. Reuse a key to revise a decision. Harbor keeps previous versions and stops for manual changes. Exclude credentials, commands, paths and personal details. Removing a line preserves the stored decision.
+
+For scheduled exchange, select the same trusted group on every PC. Each participant receives the full managed library, including sources and version history. With a trusted VS Code window open the default interval is 15 minutes. Diverging revisions and unmanaged skills require review. Local bindings stay on each computer.
+
+DevSync shows Git working copies with AGENTS.md and HANDOFF.md. Compare GitHub repositories across the group by commit and local change count. A clean main branch can be updated by reviewing and confirming a fast-forward. Skill exchange never performs a Git update.
+
 ## Updates
 
 The download icon opens release notes and the update action. Harbor checks GitHub Releases every 12 hours. Automatic installation is opt-in. The extension verifies signed packages before requesting installation from VS Code. Reload the window after active tasks finish.

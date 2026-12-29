@@ -5,7 +5,17 @@ const {spawn}=require('node:child_process');
 const readline=require('node:readline');
 const dir=path.join(os.homedir(),'.share-codex-skills','records');
 const expected=fs.readdirSync(dir).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5));
-const child=process.platform==='win32' ?
+function installed(){
+  const root=path.join(os.homedir(),'.vscode','extensions');
+  if(process.platform!=='win32'||!fs.existsSync(path.join(root,'extensions.json')))return;
+  const list=JSON.parse(fs.readFileSync(path.join(root,'extensions.json'),'utf8'));
+  const hits=list.filter(x=>x.identifier?.id==='openai.chatgpt'&&/^openai\.chatgpt-[\w.-]+$/.test(x.relativeLocation));
+  if(hits.length!==1)return;
+  const file=path.join(root,hits[0].relativeLocation,'bin','windows-x86_64','codex.exe');
+  if(fs.existsSync(file)&&fs.realpathSync.native(file).toLowerCase()===file.toLowerCase())return file;
+}
+const exe=installed();
+const child=exe ? spawn(exe,['app-server'],{windowsHide:true}):process.platform==='win32' ?
   spawn(process.env.ComSpec,['/d','/c','codex.cmd app-server'],{windowsHide:true}) :
   spawn('codex',['app-server']);
 const io=readline.createInterface({input:child.stdout});

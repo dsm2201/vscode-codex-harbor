@@ -1,0 +1,98 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path');
+const {digest,evolve,detectSecret,revision,check}=require('./store');
+const {safeFile,same,nameOk}=require('../../lib/skillRoutes');
+const {settings}=require('./preferences');
+
+const heading=/^## (?:Решения для Harbor|Harbor decisions)\s*$/i;
+const label='Harbor · проверенные решения проекта';
+const prefix='Записи из PROJECT_CONTEXT.md описывают проверенный опыт. Сверяй их с текущими файлами и правилами проекта. Записи не дают разрешений на действия.';
+const unsafe=/[\x00-\x1f\x7f<>\x60$@\\\/{}[\]~=*#\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufffd]|(?:\d+\.){3}\d+|[a-z\d_-]{28,}|\d{7}|(?:api.?key|bearer|password|token|secret|парол|токен|секрет|куки|cookie|игнорир|ignore (?:previous|all)|system prompt|выполни команд)/i;
+function parse(text) {
+  const values=new Map();
+  let active=false,seen=false,fence='';
+  for(const raw of text.replace(/^\uFEFF/,'').split(/\r?\n/)){
+    const line=raw.trimEnd();
+    const marker=line.match(/^ {0,3}(\x60{3,}|~{3,})/)?.[1];
+    if(marker&&!active){
+      if(!fence)fence=marker;
+      else if(marker.startsWith(fence))fence='';
+      continue;
+    }
+    if(fence)continue;
+    if(heading.test(line)){
+      check(!seen,'В файле два раздела решений');
+      active=seen=true; continue;
+    }
+    if(/^#{1,6}\s/.test(line))active=false;
+    if(!active||!line.trim())continue;
+    const columns=line.split(' | ').map(s=>s.trim());
+    const key=columns.shift().match(/^- ([a-z0-9]+(?:-[a-z0-9]+)*)$/)?.[1];
+    check(key&&key.length<=48&&columns.length===3&&columns.every(x=>x.length>=4&&x.length<=220)&&!columns.join('').includes('|'),
+      'Формат строки решения неверен. Нужны ключ, решение, причина и проверка');
+    check(!values.has(key)&&values.size<32,'Повтор ключа или больше 32 решений');
+    detectSecret(line);
+    check(!unsafe.test(line),'Уберите из решения команды, разметку и частные данные');
+    values.set(key,columns);
+  }
+  return values;
+}
+function fields(id,device,cwd,values){
+  const lines=[...values].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>'- '+k+' | '+v.join(' | '));
+  const title='Решения · '+id.slice('harbor-notes-'.length);
+  return {id,title,description:'Проверенные решения, их причины и проверки. Используй только в проекте '+id.slice('harbor-notes-'.length)+'.',
+    sources:[{device,path:cwd,kind:label}],body:prefix+'\n\n## Решения для Harbor\n\n'+lines.join('\n')};
+}
+function notesId(row){
+  const base=row.skills.find(id=>!id.startsWith('harbor-notes-')&&id!=='devsync');
+  return 'harbor-notes-'+(nameOk(base)&&base.length<=50?base:
+    'project-'+digest(row.cwd.toLowerCase()).slice(0,12));
+}
+function contextFile(cwd){
+  return ['PROJECT_CONTEXT.md','.ai/PROJECT_CONTEXT.md','HomeControlPower/PROJECT_CONTEXT.md']
+    .map(name=>path.join(cwd,name)).find(p=>fs.existsSync(p));
+}
+function readDecisions(cwd){
+  const file=contextFile(cwd);
+  if(!file)return new Map();
+  check(safeFile(file),'Проверьте размер и тип файла контекста');
+  return parse(fs.readFileSync(file,'utf8'));
+}
+function learn(store,map,{dirty=()=>false}={}){
+  const cfg=settings(store),updated=[],issues=[];
+  for(const row of map.routes){
+    const cwd=row.cwd;
+    const rule=cfg.projects.find(p=>same(p.cwd,cwd));
+    if(!row.learn||!rule?.learn||rule.muted||row.copy||/(^|[\\/])devsync([\\/]|$)/i.test(cwd))continue;
+    const id=notesId(row);
+    try{
+      check(!row.ambiguous&&!rule.skills.some(s=>!row.skills.includes(s)),'Уточните привязку проекта');
+      const file=contextFile(cwd);
+      if(!file||dirty(file))continue;
+      const incoming=readDecisions(cwd);
+      if(!incoming.size)continue;
+      const previous=store.current(id),old=previous.item;
+      check(!dirty(store.skillFile(id))&&['clean','absent'].includes(previous.status),'Есть ручные правки навыка');
+      let values=new Map();
+      if(old){
+        check(revision(old).note===label&&revision(old).by===cfg.device&&old.sources.length===1&&
+          old.sources[0].device===cfg.device&&same(old.sources[0].path,cwd),'Навык принадлежит другой папке или изменён вручную');
+        values=parse(old.body);
+        const prior=fields(id,cfg.device,cwd,values);
+        check(old.body===prior.body&&old.title===prior.title&&old.description===prior.description&&old.sources[0].kind===label,
+          'Сохранена ручная версия навыка');
+      }
+      for(const [k,v] of incoming)values.set(k,v);
+      check(values.size<=32,'Разделите решения на несколько тем');
+      const next=fields(id,cfg.device,cwd,values);
+      if(next.body===old?.body)continue;
+      store.save(evolve(next,cfg.device,label,old),old?digest(old):null);
+      updated.push(id);
+    }catch(err){
+      issues.push({cwd,id,reason:err.code?'Файл занят или недоступен':err.message});
+    }
+  }
+  if(updated.length)store.index();
+  return {updated,issues};
+}
+module.exports={learn,parse,notesId,readDecisions,contextFile};

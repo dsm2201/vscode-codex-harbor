@@ -1,0 +1,66 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {execFileSync}=require('node:child_process');
+const sync=require('../lib/devSync');
+function prepare(t){
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'harbor-copy-'));
+  t.after(()=>{if(path.dirname(home)===path.resolve(os.tmpdir()))fs.rmSync(home,{recursive:true,force:true});});
+  const cwd=path.join(home,'DevSync','Sample');
+  fs.mkdirSync(cwd,{recursive:true});
+  const git=(...args)=>execFileSync('git',['-c','user.name=Harbor','-c','user.email=test@example.invalid','-c','commit.gpgSign=false',...args],{cwd,encoding:'utf8',windowsHide:true}).trim();
+  const write=(name,text)=>fs.writeFileSync(path.join(cwd,name),text);
+  git('init','-q','-b','main');
+  write('AGENTS.md','rules');write('HANDOFF.md','read');
+  git('add','.');git('commit','-qm','first');
+  const from=git('rev-parse','HEAD');
+  const source='https://github.com/example/sample.git';
+  git('remote','add','origin',source);
+  git('update-ref','refs/remotes/origin/main',from);
+  git('branch','--set-upstream-to=origin/main','main');
+  return {cwd,git,write,from,source};
+}
+test('real working copies, conflicts, changed HEAD and document boundaries',async t=>{
+  const {cwd,git,write,from,source}=prepare(t);
+  assert.throws(()=>sync.document(cwd,'../AGENTS.md'));
+  assert.equal(sync.document(cwd,'HANDOFF.md'),path.join(cwd,'HANDOFF.md'));
+  assert.equal(await sync.origin(cwd),source);
+  const items=await sync.inventory([{copy:true,cwd},{copy:false,cwd}]);
+  assert.equal(items.length,1);sync.ready(items[0]);
+  write('change','work');git('add','change');git('commit','-qm','second');
+  const target=git('rev-parse','HEAD');
+  assert.throws(()=>sync.ready({...items[0],ahead:1}));
+  git('update-ref','refs/remotes/origin/main',target);
+  git('switch','--detach',from);
+  git('branch','-f','main',from);git('switch','main');
+  const plan={from,target,source};
+  assert.equal((await sync.status(cwd)).behind,1);
+  write('own','keep');
+  await assert.rejects(sync.advance(cwd,plan));
+  assert.equal(fs.readFileSync(path.join(cwd,'own'),'utf8'),'keep');
+  fs.unlinkSync(path.join(cwd,'own'));
+  await assert.rejects(sync.advance(cwd,{...plan,from:target}));
+  await assert.rejects(sync.advance(cwd,{...plan,source:'changed'}));
+  await sync.advance(cwd,plan);
+  assert.equal(git('rev-parse','HEAD'),target);
+  await assert.rejects(sync.advance(cwd,plan));
+  git('remote','set-url','origin','file:///test');
+  await assert.rejects(sync.origin(cwd));
+});
+test('NUL output preserves renames, unmerged paths and unusual names',()=>{
+  const info=sync.parse(['# branch.head main','# branch.ab +4 -3','2 renamed','old','u both','? a\nb',''].join('\0'));
+  assert.equal(info.ahead,4);assert.equal(info.behind,3);
+  assert.equal(info.conflicts,1);assert.equal(info.dirty,3);
+  assert.throws(()=>sync.ready(info));
+});
+test('remote status exposes only commit metadata and refuses ambiguous origins',async t=>{
+  const {cwd,from,source}=prepare(t);
+  const {digest}=require('../lib/store');
+  const key=digest(source.replace(/\.git$/,''));
+  const rows=await sync.snapshot([path.dirname(path.dirname(cwd))]);
+  assert.equal(sync.match(rows,key).head,from);
+  assert.match(sync.match([...rows,...rows],key).error,/Несколько/);
+  assert.match(sync.match(rows,'other').error,/Нет/);
+  assert.equal(JSON.stringify(rows).includes(source),false);
+  assert.equal(JSON.stringify(rows).includes(cwd),false);
+});

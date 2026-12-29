@@ -1,4 +1,20 @@
 *{box-sizing:border-box}
+[hidden]{display:none!important}
+#sections{margin:14px 0;gap:4px}
+#sections button{border:1px solid transparent}
+#sections .selected{color:var(--a);border-color:var(--line);background:var(--wash)}
+#tools .heading{padding:10px 0}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:12px}
+.project{border:1px solid var(--line);border-radius:10px;padding:15px;min-width:0;display:flex;flex-direction:column;overflow-wrap:anywhere}
+.project .row{margin-bottom:4px}
+.hint{color:var(--quiet);line-height:1.55}
+.project .tags{display:flex;flex-wrap:wrap;gap:5px;margin:12px 0}
+.project .buttons{margin:auto 0 0;padding-top:8px;gap:6px}
+.project .bar:empty,.project .buttons:empty{display:none}
+.project button{font-size:12px;padding:5px 8px;overflow-wrap:anywhere}
+button:disabled{opacity:.52;cursor:default}
+#filter{width:100%;margin:4px 0}
+#hint{margin:8px 0 15px}
 :root{color-scheme:dark;--bg:var(--vscode-editor-background,#14161b);--fg:var(--vscode-editor-foreground,#e5e9f1);--quiet:var(--vscode-descriptionForeground,#a3abba);--a:#65d5bf;--wash:color-mix(in srgb,var(--a) 10%,transparent);--line:color-mix(in srgb,var(--fg) 14%,transparent);--fill:color-mix(in srgb,var(--fg) 4%,transparent);--amber:var(--vscode-editorWarning-foreground,#f0bb62)}
 body.vscode-light{color-scheme:light;--a:#036c63;--amber:#9d5a00}
 body{margin:0 auto;padding:0 28px 42px;max-width:1460px;color:var(--fg);background:var(--bg);font:14px/1.53 var(--vscode-font-family,"Segoe UI",sans-serif)}

@@ -2,7 +2,8 @@
 'use strict';
 const fs = require('node:fs');
 const {createStore,evolve,revision,slug,check} = require('./lib/store');
-const {inspect,commit,compact} = require('./lib/mesh');
+const {compact} = require('./lib/mesh');
+const {group} = require('./lib/automation');
 const store=createStore();
 
 async function main([action, ...args]) {
@@ -35,11 +36,11 @@ async function main([action, ...args]) {
   } else if (action==='index') {store.index();}
   else if(action==='status') console.log(JSON.stringify({config:store.config(),here:compact(store.snapshot()),cache:store.cache()},null,2));
   else if(action==='preview'||action==='sync') {
-    const p=await inspect(store);
+    const conn=group(store),p=await conn.inspect();
     const report={devices:p.snapshots.map(s=>[s.device,s.computer,Object.keys(s.entries).length]),changes:p.rows,conflicts:p.conflicts,failures:p.failures};
     console.log(JSON.stringify(report,null,2));
     if(action==='sync' && args[0]==='--apply'){
-      const {applied,conflicts,failures}=await commit(store,p);
+      const {applied,conflicts,failures}=await conn.commit(p);
       console.log(JSON.stringify({applied:applied.length,conflicts,failures},null,2));
       if(conflicts.length||failures.length) process.exitCode=2;
     }

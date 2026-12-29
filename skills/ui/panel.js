@@ -45,9 +45,13 @@ function listDetails(holder,label,lines){
 }
 function feedback(){
   const target=get('feedback');target.replaceChildren();
+  const issues=data.automation?.status?.issues||[];
+  listDetails(target,'Решения требуют проверки · '+issues.length,issues.map(x=>x.cwd+' · '+x.reason));
   listDetails(target,'К обмену · '+data.changes.length,data.changes.map(c=>c.device+' · $'+c.id+' · '+(c.from||'новый')+' → '+c.to));
   listDetails(target,'Требуют проверки · '+data.conflicts.length,data.conflicts.map(c=>'$'+c.id+' · '+(messages[c.reason]||c.reason)));
   listDetails(target,'Ошибки связи и записи · '+data.failures.length,data.failures.map(f=>f.peer+' · '+f.error));
+  const external=data.machines.find(m=>m.device===data.local)?.external||[];
+  listDetails(target,'Локальные навыки вне SCS · '+external.length,external.map(id=>'$'+id+' · остаётся на этом ПК'));
   if(state.device) {
     const m=data.machines.find(m=>m.device===state.device);
     listDetails(target,'Другие навыки вне синхронизации',m?.external||[]);
@@ -112,10 +116,119 @@ function detail(r){
     block.append(item);
   }
 }
+function openSkill(id){
+  state.section='library';state.device=null;state.attention=false;state.id=id;state.query='';get('query').value='';render();
+  get('results').querySelector('.active')?.scrollIntoView({block:'nearest'});
+}
+function projectCard(row){
+  const card=el('section','project');
+  const top=el('div','row'),bar=el('div','bar'),actions=el('div','buttons');
+  const action=(title,type,params={},cls='')=>button(title,()=>send(type,{cwd:row.cwd,...params}),cls);
+  top.append(el('strong','',row.name));
+  const info=row.git;
+  if(row.copy){
+    if(info?.error)top.append(el('small','warn',info.error));
+    else if(info){
+      const dirty=info.busy||info.dirty;
+      top.append(el('span',dirty?'warn':'accent',info.busy?'Git занят':info.conflicts?'Конфликты · '+info.conflicts:dirty?'Изменения · '+info.dirty:'Чистая копия'));
+      bar.append(el('code','',info.branch+' · '+info.head.slice(0,8)),el('span','',info.upstream?info.upstream+'   ↑ '+info.ahead+'   ↓ '+info.behind:'Без upstream'));
+      for(const peer of info.others||[]){
+        const same=peer.head===info.head;
+        const text=peer.error||(same?'тот же коммит':'другой коммит '+peer.head.slice(0,8))+
+          (peer.main?'':' · другая ветка')+(peer.busy?' · Git занят':'')+(peer.conflicts?' · конфликт':'')+(peer.dirty?' · правок '+peer.dirty:'');
+        bar.append(el('span',same&&peer.main&&!peer.dirty&&!peer.busy?'accent':'warn',peer.peer+' · '+text));
+      }
+    }
+    actions.append(action('Открыть','gitOpen'),action('HANDOFF','gitDoc',{name:'HANDOFF.md'}));
+    if(info?.tasks!==false)actions.append(action('TASKS','gitDoc',{name:'TASKS.md'}));
+    const b=action('Проверить main','gitUpdate');
+    b.disabled=!!(data.automation.updating||data.automation.checking||!info||info.error||info.dirty||info.busy||info.ahead||info.branch!=='main'||info.upstream!=='origin/main');
+    actions.append(b);
+  }else{
+    const label=row.muted?'Только общий':row.ambiguous?'Несколько вариантов':row.manual?'Выбрано вручную':
+      row.skills.length?'Подобрано':'Без привязки';
+    top.append(el('small',row.ambiguous||!row.skills.length?'warn':'hint',label));
+    if(!row.muted)actions.append(action(row.learn?'Решения включены':'Включить решения','learn',{},row.learn?'token':''));
+    actions.append(action(row.muted?'Вернуть подбор':'Отключить подбор','mute'));
+  }
+  const tags=el('div','tags');
+  for(const s of row.selected){
+    const b=button('$'+s.id,()=>openSkill(s.id),'token');
+    b.title=s.reason;
+    b.disabled=!data.items.some(x=>x.id===s.id);
+    tags.append(b);
+  }
+  for(const id of row.missing)tags.append(el('small','warn','$'+id+' недоступен'));
+  actions.append(action('Привязать','pin'),action('Проверить подбор','preview'));
+  card.append(top,el('code','hint',row.cwd),bar,tags,actions);
+  return card;
+}
+function tools(){
+  const a=data.automation;
+  const tabs={library:'Библиотека',projects:'Проекты',copies:'DevSync',auto:'Автоматизация'};
+  if(!a)return;
+  const current=Object.hasOwn(tabs,state.section)?state.section:'library';
+  const nav=get('sections');nav.replaceChildren();
+  for(const [key,name] of Object.entries(tabs)){
+    const b=button(name,()=>{
+      state.section=key;state.device=null;get('filter').value='';render();
+      if(key==='copies'&&!a.checked&&!a.checking)send('gitList');
+    },current===key?'selected':'');
+    if(key===current)b.setAttribute('aria-current','page');
+    nav.append(b);
+  }
+  get('tools').hidden=current==='library';
+  get('library').hidden=current!=='library';
+  if(current==='library')return;
+  const list=get('cards'),actions=get('actions'),hint=get('hint'),title=get('toolTitle');
+  list.replaceChildren();actions.replaceChildren();
+  get('filter').hidden=current==='auto';
+  if(current==='auto'){
+    const s=a.status;
+    title.textContent='Обмен и подбор';
+    actions.append(button(s?.lease?'Идёт проверка…':'Проверить сейчас',()=>send('run'),'primary'));
+    actions.lastChild.disabled=!!s?.lease&&Date.now()<s.expires;
+    hint.textContent=s?.at?'Последняя проверка '+date(s.at)+' · обновлено навыков '+s.updates.length+' · передано записей '+s.applied:'Проверок пока нет';
+    const card=(title,text,buttons=[])=>{
+      const node=el('section','project'),bar=el('div','buttons');
+      bar.append(...buttons);node.append(el('strong','',title),el('p','hint',text),bar);list.append(node);
+    };
+    card(a.auto?'Автообмен включён':'Автообмен выключен',
+      (a.peers.length?'Группа · '+[data.local,...a.peers].join(' · '):'Выберите доверенные ПК для двустороннего обмена.')+
+      ' Проверки идут при открытом доверенном окне VS Code. Расхождения останутся в библиотеке для сравнения.',
+      [button(a.auto?'Приостановить':'Настроить обмен',()=>send('autoGroup')),button('Каждые '+a.interval+' мин',()=>send('interval'))]);
+    card('Подбор по задаче '+(a.suggest?'включён':'выключен'),'К навыкам папки могут добавиться ещё два по названию или совпадению тем. Проверить выбор можно в разделе «Проекты».',
+      [button(a.suggest?'Отключить':'Включить',()=>send('suggest'))]);
+    card('Решения · '+a.projects.filter(x=>x.learn).length+' папок',
+      'Включите сбор для доверенной папки в «Проектах». В PROJECT_CONTEXT.md под заголовком ## Решения для Harbor добавляйте строки вида «- ключ | решение | причина | проверка». Ключ пишите латиницей с дефисами. Без секретов, команд и личных данных. Новый текст с прежним ключом обновляет навык. Отключение сбора сохраняет историю.');
+    return;
+  }
+  const copy=current==='copies';
+  const rows=a.projects.filter(p=>p.copy===copy);
+  const query=get('filter').value.toLowerCase().trim();
+  const shown=rows.filter(r=>[r.cwd,...r.skills].join(' ').toLowerCase().includes(query));
+  title.textContent=tabs[current]+' · '+shown.length+' / '+rows.length;
+  if(copy){
+    actions.append(button(a.checking?'Читаю Git…':'Обновить статусы',()=>send('gitList')));
+    actions.lastChild.disabled=a.checking||a.updating;
+    if(a.auto){
+      actions.append(button('Сравнить ПК',()=>send('gitCompare'),'primary'));
+      actions.lastChild.disabled=a.checking||a.updating;
+    }
+    hint.textContent='Сравнение с локальной ссылкой origin/main. Проверка на GitHub запускается для одной копии. '+(a.checked?'Данные от '+date(a.checked):'');
+    shown.sort((a,b)=>Number(!!(b.git?.dirty||b.git?.error))-Number(!!(a.git?.dirty||a.git?.error)));
+  }else{
+    const count=rows.filter(r=>r.skills.length).length;
+    hint.textContent='С навыками · '+count+' из '+rows.length+'. Наведи курсор на навык, чтобы узнать причину выбора.';
+    actions.append(button('Обновить список',()=>send('reload')));
+  }
+  if(!shown.length)list.append(el('div','empty',query?'Нет совпадений':'Нет доступных папок на этом ПК'));
+  for(const row of shown)list.append(projectCard(row));
+}
 function render(){
   if(!data)return;
   if(!data.machines.some(m=>m.device===state.device))state.device=null;
-  renderMachines();feedback();
+  renderMachines();feedback();tools();
   const tokens=state.query.toLowerCase().replaceAll('$','').trim().split(/\s+/);
   const items=data.items.filter(r=>{
     if(state.device&&!r.devices.includes(state.device))return false;
@@ -138,6 +251,7 @@ function render(){
   vscode.setState(state);
 }
 get('query').value=state.query;
+get('filter').oninput=tools;
 get('query').oninput=e=>{state.query=e.target.value;get('results').scrollTop=0;render();};
 get('all').onclick=()=>{state.attention=false;state.device=null;render();};
 get('attention').onclick=()=>{state.attention=true;render();};
@@ -146,9 +260,10 @@ window.addEventListener('message',e=>{
   if(e.data.type==='state'){
     data=e.data.data;
     if(e.data.select){
+      state.section='library';
       state.id=e.data.select;state.query='';state.attention=false;state.device=null;get('query').value='';
     }
-  }else if(e.data.type==='machine')state.device=e.data.device;
+  }else if(e.data.type==='machine'){state.section='library';state.device=e.data.device;}
   render();
   if(e.data.select)get('results').querySelector('.active')?.scrollIntoView({block:'nearest'});
 });

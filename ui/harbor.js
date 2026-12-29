@@ -56,7 +56,7 @@ function harbor(page,token){
             byId("archive").checked=data.archive;
             const detail=(mode,desc)=>({external:"Подключено отдельное расширение",pending:"Подготовка…",internal:desc,error:"Требуется проверка"})[mode];
             byId("profiles-status").textContent=detail(profileMode,"Профили, лимиты и вход");
-            byId("skills-status").textContent=detail(skillsMode,"Библиотека и синхронизация");
+            byId("skills-status").textContent=detail(skillsMode,data.skillsSummary||"Библиотека и DevSync");
             if(compat){
                 const profiles=page==="profiles",mode=profiles?profileMode:skillsMode;
                 byId("legacy-title").textContent=profiles?"Аккаунты":"Навыки";

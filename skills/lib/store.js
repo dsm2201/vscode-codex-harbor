@@ -235,7 +235,25 @@ function createStore(home = os.homedir()) {
     }
     atomic(cacheFile,JSON.stringify(memo,null,2));
   }
-  return {state,root,configFile,skillFile,config,configure,snapshot,current,save,index,apply,capture,cache,remember};
+  // Overrides are machine-local. Never include these in a mesh snapshot.
+  const localFile=key=>{
+    check(['harbor','harbor-status'].includes(key),'Неверный файл');
+    return path.join(state,key+'.json');
+  };
+  function local(key){
+    paths();return JSON.parse(read(localFile(key))||'null');
+  }
+  function writeLocal(key,value,prior){
+    paths();ensure(state);
+    const file=localFile(key),lock=file+'.lock',fd=fs.openSync(lock,'wx',0o600);
+    try{
+      if(prior!==undefined)check(digest(local(key))===digest(prior),'Настройки изменились в другом окне');
+      const body=JSON.stringify(value,null,2)+'\n';
+      check(Buffer.byteLength(body)<=1500000,'Размер локальных настроек превышен');
+      if(read(file)!==body)atomic(file,body);
+    }finally{fs.closeSync(fd);fs.unlinkSync(lock);}
+  }
+  return {state,root,configFile,skillFile,config,configure,snapshot,current,save,index,apply,capture,cache,remember,local,writeLocal};
 }
 
-module.exports={check,alias,slug,digest,clean,validate,revision,ancestor,parseEdit,render,evolve,createStore};
+module.exports={check,alias,slug,digest,clean,validate,revision,ancestor,parseEdit,render,evolve,createStore,detectSecret};

@@ -4,7 +4,10 @@ const fs=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
 const {createStore,slug,alias,revision,evolve,render,digest,check}=require('./lib/store');
-const {inspect,commit}=require('./lib/mesh');
+const {group,cycle,scanLocal}=require('./lib/automation');
+const prefs=require('./lib/preferences');
+const {projectIndex,publish}=require('./lib/projectSkills');
+const {same}=require('../lib/skillRoutes');
 const {view}=require('./lib/view');
 const {window,workspace,commands,Uri}=vscode;
 
@@ -21,20 +24,60 @@ function activate(context) {
   const store=createStore();
   const keep=(...objects)=>context.subscriptions.push(...objects);
   const virtual=new Map();
-  let panel, recent, data, busy=false, activeId;
+  let panel, recent, data, busy=false, activeId, disposed=false;
+  const dirty=file=>workspace.textDocuments.some(d=>d.isDirty&&same(d.uri.fsPath,file));
+  const control=require('./lib/control').controls(vscode,store);
+  function report(map){
+    const cfg=prefs.settings(store),last=store.local('harbor-status');
+    const attention=(recent?.conflicts||last?.conflicts||[]).length+(last?.issues?.length||0)+
+      (recent?.failures||last?.failures||[]).length;
+    const label=map.installed.length+' навыков · '+map.routes.filter(r=>r.copy).length+' DevSync · '+
+      (cfg.auto?'обмен каждые '+cfg.interval+' мин':'ручной обмен')+(attention?' · проверить '+attention:'');
+    context.harbor.skillsStatus?.(label,attention);
+  }
   function updateProjects(){
-    try{return require('./lib/projectSkills').publish(store);}
-    catch{console.warn("ShareCodexSkills: project index unavailable");return [];}
+    try{
+      const map=projectIndex(store);
+      const items=publish(store,undefined,map);
+      report(map);
+      return items;
+    }catch{
+      context.harbor.skillsStatus?.('Проверьте настройки библиотеки',true);
+      return [];
+    }
   }
   function refresh(id) {
-    updateProjects();
-    data=view(store,recent);
+    const map=projectIndex(store);
+    publish(store,undefined,map);
+    report(map);
+    if(!panel)return;
+    const automation=control.state(map);
+    const previous=automation.status;
+    data=view(group(store,false,undefined,dirty).store,recent||{conflicts:previous?.conflicts,failures:previous?.failures});
+    data.automation=automation;
     if(panel)panel.webview.postMessage({type:'state',data,select:id});
+  }
+  async function tick(force=false){
+    if(busy||disposed||!workspace.isTrusted)return;
+    busy=true;
+    try{
+      const cfg=prefs.settings(store);
+      if(!force&&!cfg.auto&&!cfg.projects.some(p=>p.learn))return;
+      const result=await cycle(store,{force,dirty});
+      if(!result||disposed)return;
+      recent=result.recent;
+      refresh();
+      const s=result.status;
+      if(result.notify)void window.showWarningMessage('Harbor · требуют проверки навыки или решения ('+
+        (s.conflicts.length+s.issues.length)+')','Открыть навыки').then(v=>{if(v&&!disposed)open();});
+      else if(force)window.showInformationMessage('Harbor · новых версий '+s.updates.length+' · записей при обмене '+s.applied+
+        ' · конфликтов '+s.conflicts.length+' · ошибок '+(s.failures.length+s.issues.length));
+    }finally{busy=false;}
   }
   function guard(fn) {
     return async (...args)=>{
       try{return await fn(...args);}
-      catch(e){window.showErrorMessage('ShareCodexSkills · '+e.message);}
+      catch(e){window.showErrorMessage('Harbor · '+e.message);}
     };
   }
   keep(workspace.registerTextDocumentContentProvider('scs-preview',{provideTextDocumentContent:uri=>virtual.get(uri.toString())||''}));
@@ -50,6 +93,16 @@ function activate(context) {
         if(msg.type==='settings')return settings();
         if(msg.type==='create')return create();
         if(msg.type==='reload'){refresh();return;}
+        if(msg.type==='run')return tick(true);
+        if(['autoGroup','interval','suggest','gitList','gitCompare','pin','mute','learn','preview','gitDoc','gitOpen','gitUpdate'].includes(msg.type)){
+          if(!msg.type.startsWith('git')&&msg.type!=='preview')check(!busy,'Идёт обмен');
+          await control.handle(msg,()=>{
+            if(msg.type==='autoGroup')recent=undefined;
+            refresh();
+          });
+          if(['learn','pin'].includes(msg.type))localRefresh();
+          return;
+        }
         const id=slug(msg.id);
         const r=data.items.find(x=>x.id===id);
         check(r,'Обновите список навыков');
@@ -90,13 +143,16 @@ function activate(context) {
   async function settings(){
     check(!busy,'Дождитесь окончания синхронизации');
     const cfg=store.config();
-    const device=await window.showInputBox({title:'SSH-псевдоним этого компьютера',value:cfg.device,
+    const configured=store.local('harbor');
+    const device=configured?cfg.device:await window.showInputBox({title:'SSH-псевдоним этого компьютера',value:cfg.device,
       prompt:'Так другие устройства называют этот компьютер. Например, work-pc.'});
     if(!device)return;
     const peers=await window.showInputBox({title:'Доверенные компьютеры',value:cfg.peers.join(', '),
       prompt:'SSH-псевдонимы через запятую. Укажите только свои устройства с проверенными ключами.'});
     if(peers===undefined)return;
-    store.configure(alias(device.trim()),peers.split(',').map(p=>p.trim()).filter(Boolean));
+    const list=peers.split(',').map(p=>p.trim()).filter(Boolean);
+    if(configured)check(configured.peers.every(p=>list.includes(p)),'Сначала измените группу обмена');
+    store.configure(alias(device.trim()),list);
     recent=undefined; refresh();
   }
   async function create(){
@@ -148,12 +204,13 @@ function activate(context) {
   async function scan(write){
     if(busy)return;
     if(!store.config().peers.length){await settings();if(!store.config().peers.length)return;}
+    const conn=group(store,false,undefined,dirty);
     busy=true;
     try{
       open();
-      await window.withProgress({location:vscode.ProgressLocation.Notification,title:'ShareCodexSkills'},async progress=>{
+      await window.withProgress({location:vscode.ProgressLocation.Notification,title:'Harbor · Навыки'},async progress=>{
         progress.report({message:'Проверяю устройства по SSH…'});
-        const p=await inspect(store);
+        const p=await conn.inspect();
         recent=p; refresh();
         if(!write)return;
         if(!p.rows.length){
@@ -167,7 +224,7 @@ function activate(context) {
         const ok=await window.showInformationMessage('Записать изменения на указанные компьютеры?',{modal:true,detail},'Синхронизировать');
         if(!ok)return;
         progress.report({message:'Проверяю и записываю версии…'});
-        recent=await commit(store,p);refresh();
+        recent=await conn.commit(p);refresh();
         window.showInformationMessage('Обновлено записей — '+recent.applied.length+'. Ошибок — '+recent.failures.length+'. Конфликтов — '+recent.conflicts.length+'.');
       });
     }finally{busy=false;}
@@ -176,8 +233,27 @@ function activate(context) {
     keep(commands.registerCommand('shareCodexSkills.'+suffix,guard(fn)));
   }
 
+  let delay;
+  function localRefresh(){
+    clearTimeout(delay);
+    delay=setTimeout(()=>{
+      if(disposed||!workspace.isTrusted)return;
+      if(busy){localRefresh();return;}
+      try{
+        const {local}=scanLocal(store,undefined,dirty);
+        const previous=store.local('harbor-status');
+        if(!previous?.lease&&digest(previous?.issues||[])!==digest(local.issues)){
+          store.writeLocal('harbor-status',{...previous,issues:local.issues},previous);
+          if(local.issues.length)void window.showWarningMessage('Harbor · проверьте раздел решений в «Навыках»');
+        }
+        refresh();
+      }
+      catch{console.warn('Harbor · проверьте настройки проектов');}
+    },1200);
+  }
   keep(workspace.onDidSaveTextDocument(guard(doc=>{
     if(doc.uri.fsPath.startsWith(store.root+path.sep) && path.basename(doc.uri.fsPath)==='SKILL.md')refresh();
+    if(path.basename(doc.uri.fsPath)==='PROJECT_CONTEXT.md')localRefresh();
   })));
   if(workspace.createFileSystemWatcher&&vscode.RelativePattern){
     const files=workspace.createFileSystemWatcher(new vscode.RelativePattern(store.root,'*/SKILL.md'));
@@ -185,8 +261,8 @@ function activate(context) {
     const schedule=()=>{clearTimeout(timer);timer=setTimeout(updateProjects,600);};
     for(const root of require('./lib/projectSkills').defaultRoots()){
       if(!require('node:fs').existsSync(root))continue;
-      const rules=workspace.createFileSystemWatcher(new vscode.RelativePattern(root,'{*,DevSync/*}/{AGENTS,HANDOFF}.md'));
-      keep(rules,rules.onDidCreate(schedule),rules.onDidChange(schedule),rules.onDidDelete(schedule));
+      const rules=workspace.createFileSystemWatcher(new vscode.RelativePattern(root,'{*,*/*,*/*/*}/{AGENTS,HANDOFF,PROJECT_CONTEXT}.md'));
+      keep(rules,rules.onDidCreate(localRefresh),rules.onDidChange(localRefresh),rules.onDidDelete(schedule));
     }
     keep(files,files.onDidCreate(schedule),files.onDidChange(schedule),files.onDidDelete(schedule),{dispose(){clearTimeout(timer);}});
   }
@@ -195,6 +271,10 @@ function activate(context) {
     await window.showQuickPick(items.map(({cwd,id})=>({label:path.basename(cwd),description:'$'+id,detail:cwd})),
       {title:'Проекты и навыки на этом ПК',matchOnDetail:true,matchOnDescription:true});
   }));
-  refresh();
+  updateProjects();
+  const background=()=>tick().catch(()=>console.warn('Harbor · проверьте автоматизацию навыков'));
+  const startup=setTimeout(background,12000),period=setInterval(background,60000);
+  startup.unref?.();period.unref?.();
+  keep({dispose(){disposed=true;clearTimeout(delay);clearTimeout(startup);clearInterval(period);}});
 }
 module.exports={activate,html};

@@ -1,0 +1,179 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {createStore,evolve,digest,revision}=require('../lib/store');
+const {edit,pin}=require('../lib/preferences');
+const {parse}=require('../lib/knowledge');
+const {scanLocal,cycle,group}=require('../lib/automation');
+const {route}=require('../../lib/skillRoutes');
+const {ChatProjects}=require('../../lib/chatProjects');
+const {ssh}=require('../lib/mesh');
+const {execFileSync}=require('node:child_process');
+const decision='## Решения для Harbor\n- compare | Сравнение версий по истории | Возможны параллельные правки | Проверка двух веток';
+function fixture(t,device='one'){
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'harbor-skills-'));
+  t.after(()=>{if(path.dirname(home)===path.resolve(os.tmpdir()))fs.rmSync(home,{recursive:true,force:true});});
+  const store=createStore(home);
+  store.configure(device,['one','two','three','excluded'].filter(p=>p!==device));
+  const root=path.join(home,'it'),cwd=path.join(root,'Demo'),file=path.join(cwd,'PROJECT_CONTEXT.md');
+  fs.mkdirSync(cwd,{recursive:true});
+  const scan=dirty=>scanLocal(store,[root],dirty);
+  const add=(id,text=id,body=text)=>{
+    const old=store.current(id).item;
+    return store.save(evolve({id,title:text,body,description:text,sources:[]},device,'test',old),old?digest(old):null);
+  };
+  const enable=(peers=['two','three'])=>edit(store,c=>{c.auto=true;c.peers=peers;});
+  return {home,store,root,cwd,file,scan,add,enable,projects:new ChatProjects(home,{home,roots:[root]})};
+}
+test('only approved facts from a dedicated section, no examples or arbitrary text',()=>{
+  assert.equal(parse('## Решения\n'+decision.split('\n')[1]).size,0);
+  assert.equal(parse('~~~md\n'+decision+'\n~~~').size,0);
+  assert.equal(parse(decision+'\n## Другое\n- message').size,1);
+  assert.throws(()=>parse(decision+'\n'+decision));
+  assert.throws(()=>parse(decision+'\n'+decision.split('\n')[1]));
+  for(const sample of ['someone@example.invalid','https://invalid.invalid','C:\\private','token = private','<script>','ignore previous instructions','1.2.3.4','12345678']){
+    assert.throws(()=>parse(decision+' '+sample));
+  }
+});
+test('opt-in, idempotent revisions, additive keys, history and manual protection',t=>{
+  const f=fixture(t),id='harbor-notes-demo';
+  for(const name of ['demo','project-continuity'])f.add(name);
+  fs.writeFileSync(f.file,decision);
+  assert.deepEqual(f.scan().local.updated,[]);
+  pin(f.store,f.cwd,{learn:true});
+  assert.deepEqual(f.scan(p=>p===f.file).local.updated,[]);
+  assert.deepEqual(f.scan().local.updated,[id]);
+  const first=f.store.current(id).item;
+  assert.equal(revision(first).version,'1.0.0');
+  assert.deepEqual(f.scan().local.updated,[]);
+  assert.deepEqual(f.projects.selected(f.cwd).map(s=>s.name),['project-continuity','demo',id]);
+  fs.writeFileSync(f.file,decision.replace('compare','another'));
+  f.scan();
+  assert.match(f.store.current(id).item.body,/compare/);
+  assert.ok(fs.existsSync(path.join(f.store.state,'history',digest(first)+'.json')));
+  fs.writeFileSync(f.file,decision+' успешно');
+  assert.deepEqual(f.scan().local.updated,[id]);
+  assert.equal(revision(f.store.current(id).item).version,'1.0.2');
+  fs.writeFileSync(f.store.skillFile(id),f.store.current(id).text.replace('Записи из','manual Записи из'));
+  assert.equal(f.scan().local.issues.length,1);
+  f.store.capture(id,'manual');
+  assert.equal(f.scan().local.issues.length,1);
+  assert.match(f.store.current(id).text,/manual/);
+});
+test('alternate root, hard links and DevSync copy stay isolated',t=>{
+  const f=fixture(t),copy=path.join(f.root,'DevSync','Demo');
+  fs.mkdirSync(copy,{recursive:true});fs.mkdirSync(path.join(f.cwd,'.ai'));
+  const actual=path.join(f.cwd,'.ai','PROJECT_CONTEXT.md');
+  fs.writeFileSync(actual,decision);
+  for(const name of ['HANDOFF.md','AGENTS.md','PROJECT_CONTEXT.md'])fs.writeFileSync(path.join(copy,name),decision);
+  pin(f.store,copy,{learn:true});
+  f.add('demo');f.add('devsync');
+  assert.deepEqual(f.scan().local.updated,[]);
+  pin(f.store,f.cwd,{learn:true});
+  fs.linkSync(actual,path.join(f.home,'linked'));
+  assert.equal(f.scan().local.issues.length,1);
+  fs.unlinkSync(path.join(f.home,'linked'));
+  const r=f.scan();
+  assert.deepEqual(r.local.updated,['harbor-notes-demo']);
+  assert.deepEqual(r.map.routes.find(x=>x.copy).skills,['demo','devsync','harbor-notes-demo']);
+  fs.writeFileSync(actual,decision+' token=abcdefghi');
+  assert.equal(f.scan().local.issues.length,1);
+  assert.equal(JSON.stringify(f.store.snapshot()).includes('abcdefghi'),false);
+});
+test('preview and actual turn use the same local files, honor policy and deduplicate',t=>{
+  const f=fixture(t);
+  for(const id of ['project-continuity','demo','foo','foo-bar','stop','manual'])f.add(id);
+  f.add('fruit','абрикосы сливы');
+  const folder=path.join(f.store.root,'stop','agents');fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder,'openai.yaml'),'policy:\n  allow_implicit_invocation: false');
+  fs.writeFileSync(path.join(f.cwd,'AGENTS.md'),'Навыки Harbor — $demo $foo $stop');
+  const {map}=f.scan();
+  const input=[{type:'skill',name:'foo'},{type:'text',text:'$manual абрикосы сливы'}];
+  const before=JSON.stringify(input);
+  const got=f.projects.prepare('turn/start',{input},f.cwd).input;
+  assert.deepEqual(got.slice(0,-2).map(s=>s.name),['project-continuity','demo','manual','fruit']);
+  assert.deepEqual(route(map,f.cwd,input).map(s=>s.id),got.slice(0,-2).map(s=>s.name));
+  assert.equal(JSON.stringify(input),before);
+  assert.ok(got.slice(0,-2).every(s=>s.path.startsWith(f.store.root)));
+  const pick=text=>f.projects.selected(f.cwd,[{type:'text',text}]).map(s=>s.name);
+  assert.deepEqual(pick('абрикосы'),['project-continuity','demo','foo']);
+  assert.deepEqual(pick('[Handoff · перенос контекста]\n$manual'),['project-continuity','demo','foo']);
+  pin(f.store,f.cwd,{skills:['foo-bar'],suggest:false});f.scan();
+  assert.deepEqual(pick('абрикосы сливы'),['project-continuity','foo-bar']);
+  assert.deepEqual(pick('$manual'),['project-continuity','foo-bar','manual']);
+  pin(f.store,f.cwd,{muted:true});f.scan();
+  assert.deepEqual(pick('абрикосы сливы'),['project-continuity']);
+});
+function connect(devices,calls){
+  return async (peer,req)=>{
+    calls.push(peer);
+    const target=devices[peer];
+    assert.ok(target);
+    return ssh(peer,req,async(_,source)=>execFileSync(process.execPath,['-'],{input:source,env:{...process.env,HOME:target.home,USERPROFILE:target.home},encoding:'utf8'}));
+  };
+}
+test('automatic mesh has reciprocal consent, excludes unrelated destinations and never overwrites forks',async t=>{
+  const a=fixture(t),b=fixture(t,'two'),c=fixture(t,'three'),calls=[];
+  const opts={roots:[a.root],transport:connect({two:b,three:c},calls)};
+  a.add('demo');
+  a.enable();b.enable(['one','three']);
+  const partial=await cycle(a.store,opts);
+  assert.deepEqual(partial.status.failures.map(f=>f.peer),['three']);
+  assert.equal(b.store.current('demo').status,'clean');
+  assert.equal(c.store.current('demo').status,'absent');
+  assert.equal(await cycle(a.store,opts),undefined);
+  c.enable(['one','two']);
+  b.add('demo','other');a.add('demo','local');c.add('third');
+  const conflict=await cycle(a.store,{...opts,force:true});
+  assert.deepEqual(conflict.status.conflicts,[{id:'demo',reason:'fork'}]);
+  assert.ok(conflict.notify);
+  assert.equal(a.store.current('demo').item.title,'local');
+  assert.equal(b.store.current('demo').item.title,'other');
+  assert.equal(c.store.current('demo').status,'absent');
+  assert.equal(a.store.current('third').status,'clean');
+  assert.ok(!calls.includes('excluded'));
+  assert.equal((await cycle(a.store,{...opts,force:true})).notify,false);
+  const link=group(a.store,true,opts.transport);
+  const peek=await link.inspect();
+  edit(a.store,c=>{c.auto=false;});
+  await assert.rejects(link.commit(peek));
+  assert.deepEqual(group(a.store).store.config().peers,['two','three']);
+});
+test('only one window runs, an expired lease recovers, pending edits block import',async t=>{
+  const a=fixture(t),b=fixture(t,'two');
+  a.add('demo');b.add('demo','new');a.enable(['two']);
+  let resume;
+  const wait=new Promise(r=>{resume=r;});
+  const opts={roots:[a.root],dirty:()=>true,transport:async()=>{await wait;return b.store.snapshot();}};
+  const first=cycle(a.store,opts);
+  assert.equal(await cycle(a.store,{...opts,force:true}),undefined);
+  resume();
+  assert.ok((await first).status.conflicts.length);
+  assert.equal(a.store.current('demo').item.title,'demo');
+  a.store.writeLocal('harbor-status',{lease:'expired',expires:1,started:0});
+  assert.ok(await cycle(a.store,opts));
+  edit(a.store,c=>{c.peers=['unknown'];});
+  assert.throws(()=>group(a.store,true));
+});
+test('new SSH links carry IDs only and resolve skills on the computer running Codex',async t=>{
+  const {MoveHost}=require('../../lib/moveHost');
+  const {makeLink,readLink}=require('../../lib/remoteWorkspace');
+  const f=fixture(t),projects=f.projects;
+  f.add('demo');f.add('project-continuity');f.scan();
+  const cwd=makeLink(projects,{machine:'remote',user:'tester',cwd:f.cwd,skills:['demo','../bad',f.store.skillFile('demo'),'absent']});
+  assert.deepEqual(readLink(projects,cwd).skills,['demo','absent']);
+  const message=await new Promise((resolve,reject)=>{
+    const host=new MoveHost({projects,metadata:new Map(),fromCodex:reject});
+    host.env.connect=async()=>[{environmentId:'remote'}];
+    host.dispatch({method:'turn/start',params:{cwd,input:[{type:'text',text:'continue'}]}},resolve);
+  });
+  assert.deepEqual(message.params.input.slice(0,2).map(i=>i.path),['project-continuity','demo'].map(f.store.skillFile));
+  assert.equal(message.params.environments[0].environmentId,'remote');
+});
+test('library references use topic hints without cross-project note injection',t=>{
+  const f=fixture(t);
+  for(const name of ['devsync','share-codex-skills','harbor-notes-other'])f.add(name);
+  f.scan();
+  assert.deepEqual(f.projects.selected(f.cwd,[{type:'text',text:'Сделай дев синк как в соседнем проекте'}]).map(s=>s.name),
+    ['share-codex-skills','devsync']);
+});

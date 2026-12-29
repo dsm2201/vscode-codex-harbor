@@ -67,6 +67,13 @@ try {
   const method=request.method;
   const peer=request.peer;
   alias(peer);
+  if(request.members){
+    const policy=store.local('harbor');
+    check(conf.device===peer && policy?.version===1 && policy.device===peer &&
+      Array.isArray(policy.peers) && policy.peers.every(name=>conf.peers.includes(name)) &&
+      JSON.stringify([peer,...policy.peers].sort())===JSON.stringify(request.members) &&
+      (!request.automatic||policy.auto===true),'Группа Harbor на другом ПК не подтверждена');
+  }
   check(conf.device===peer || (!fs.existsSync(store.configFile) && conf.peers.length===0), 'Имя компьютера отличается от псевдонима SSH');
   const snapshotForPeer=()=>({...store.snapshot(),device:peer});
   let value;
@@ -119,7 +126,7 @@ async function ssh(peer, request, send=runNode) {
   const parts=[];
   for(let offset=0;offset<length;offset+=PAGE) {
     // Follow-up requests only read. Never replay a mutation to fetch another page.
-    const page=offset===0 ? first : await receive(workerSource({method:'read',peer,offset}));
+    const page=offset===0 ? first : await receive(workerSource({method:'read',peer,offset,members:request.members,automatic:request.automatic}));
     check(page.hash===hash && page.length===length && typeof page.part==='string' &&
       page.part.length===Math.min(PAGE,length-offset),'Библиотека изменилась во время передачи. Обновите список');
     parts.push(page.part);
@@ -155,7 +162,12 @@ async function commit(store, preview, transport=ssh) {
       const group=[localDevice,...config.peers].filter(name=>name!==peer);
       const answer=peer===localDevice ? store.apply(changes) : await transport(peer,{method:'apply',changes,group});
       verifySnap(answer.snap,peer);
-      for(const err of answer.errors) failures.push({peer,error:err.id+' · '+err.message});
+      for(const err of answer.errors){
+        const already=changes.find(c=>c.item.id===err.id);
+        if(already&&answer.snap.entries[err.id]&&!answer.snap.blocked[err.id]&&
+           digest(answer.snap.entries[err.id])===digest(already.item))continue;
+        failures.push({peer,error:err.id+' · '+err.message});
+      }
       for (const c of changes) if (answer.snap.entries[c.item.id] && digest(answer.snap.entries[c.item.id])===digest(c.item) && !answer.snap.blocked[c.item.id]) applied.push(peer+'/'+c.item.id);
       else if (!answer.errors.some(e=>e.id===c.item.id)) failures.push({peer,error:'Нет подтверждения записи '+c.item.id});
       return answer.snap;
