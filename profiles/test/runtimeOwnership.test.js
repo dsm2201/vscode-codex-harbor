@@ -147,7 +147,8 @@ test("revoked local turn emits only an incident, then explicit BACKUP switch res
   assert.equal((await result("stale")).success,false);
   assert.equal((await read(a.dir, "launcher.json")).accountId,"first");
   await send("user-confirmed","first");
-  assert.equal((await result("user-confirmed")).success,true);
+  const confirmation = await result("user-confirmed");
+  assert.equal(confirmation.success,true,confirmation.error);
   const after = await eventually(async () => {
     const s = await read(a.dir, "launcher.json");
     if(s.phase==="idle"&&s.accountId==="second")return s;

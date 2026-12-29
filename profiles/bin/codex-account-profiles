@@ -7,7 +7,8 @@ const { randomUUID } = require("node:crypto");
 const { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync } = require("node:fs");
 const { createInterface, stringify } = require("./rpc-lines");
 const { homedir } = require("node:os");
-const { dirname, join, relative } = require("node:path");
+const { join, relative } = require("node:path");
+const { writeJsonAtomicSync } = require("./atomic-json");
 const { ensureWritableAuthHome } = require("./auth-home");
 const { prepareSharedHome } = require("./shared-home");
 const { createTurnLifecycle } = require("./turn-lifecycle");
@@ -46,13 +47,6 @@ function recordCurrentAccount(dataDir, account, runtimeId) {
     writeJsonAtomicSync(join(dataDir, "current-account.json"), { accountId: account.id, name: account.name, startedAt: Date.now(), runtimeId });
     if (!runtimeId) writeJsonAtomicSync(join(dataDir, "selection.json"), { accountId: account.id });
   } catch { /* Runtime status is best effort. */ }
-}
-
-function writeJsonAtomicSync(file, value) {
-  const temp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  writeFileSync(temp, JSON.stringify(value, null, 2), { mode: 0o600 });
-  renameSync(temp, file);
 }
 
 function removePidFileIfOwned(dataDir, pid) {
