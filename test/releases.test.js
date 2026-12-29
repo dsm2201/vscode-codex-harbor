@@ -45,6 +45,28 @@ test("Refuse off-site redirects, oversized replies and GitHub errors",async()=>{
         await assert.rejects(download(u,64,async()=>new Response("",{status})),new RegExp(err));
     }
 });
+test("A transient connection failure retries the GitHub read once within the same deadline",async()=>{
+    const url="https://github.com/";
+    const fault=code=>Object.assign(new TypeError("fetch failed"),{cause:{code}});
+    const seen=[];
+    const reply=await download(url,8,async (u,opts)=>{
+        seen.push([u,opts.signal]);
+        if(seen.length===1)return Response.redirect("https://release-assets.githubusercontent.com/file",302);
+        if(seen.length===2)throw fault("UND_ERR_CONNECT_TIMEOUT");
+        return new Response("ok");
+    });
+    assert.equal(reply.toString(),"ok");
+    assert.deepEqual(seen.map(r=>r[0]),[url,"https://release-assets.githubusercontent.com/file",url]);
+    assert.equal(new Set(seen.map(r=>r[1])).size,1);
+    for(const [code,limit] of [["ECONNRESET",2],["CERT_HAS_EXPIRED",1]]){
+        let hits=0;
+        await assert.rejects(download(url,8,async()=>{hits++;throw fault(code);}),/fetch failed/);
+        assert.equal(hits,limit);
+    }
+    let attempts=0;
+    await assert.rejects(download(url,8,async()=>{attempts++;return new Response("",{status:429});}),/rate/);
+    assert.equal(attempts,1);
+});
 test("Only a valid signed package reaches VS Code. No residue on success or failure",async t=>{
     const dir=await temp(t);
     const {publicKey,privateKey}=crypto.generateKeyPairSync("rsa",{modulusLength:3072});

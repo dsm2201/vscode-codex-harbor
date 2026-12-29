@@ -28,17 +28,30 @@ function directory(manifest){
   check(items.length,'В каталоге нет подходящих записей');
   return items.sort((a,b)=>a.name.localeCompare(b.name,'en'));
 }
+function unavailable(){
+  return Object.assign(Error('Временная ошибка загрузки каталога'),{code:'catalogNetwork'});
+}
 async function bytes(url,maxBytes,fetcher,signal){
-  const reply=await fetcher(url,{method:'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
-    signal:AbortSignal.any([signal,AbortSignal.timeout(20000)]),headers:{accept:'*/*'}});
-  check(reply.ok&&Number(reply.headers.get('content-length')||0)<=maxBytes,'Каталог недоступен');
+  let reply;
+  try{
+    reply=await fetcher(url,{method:'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
+      signal:AbortSignal.any([signal,AbortSignal.timeout(20000)]),headers:{accept:'*/*'}});
+  }catch{throw unavailable();}
+  if(!reply.ok||!reply.body||Number(reply.headers.get('content-length')||0)>maxBytes){
+    await reply.body?.cancel().catch(()=>{});
+    if([403,408,429].includes(reply.status)||reply.status>=500)throw unavailable();
+    throw Error('Каталог недоступен');
+  }
   let bytes=0;
   const chunks=[];
-  for await(const part of reply.body){
-    bytes+=part.byteLength;
-    check(bytes<=maxBytes,'Превышен размер каталога');
-    chunks.push(part);
-  }
+  try{
+    for await(const part of reply.body){
+      bytes+=part.byteLength;
+      if(bytes>maxBytes)break;
+      chunks.push(part);
+    }
+  }catch{throw unavailable();}
+  check(bytes<=maxBytes,'Превышен размер каталога');
   return Buffer.concat(chunks);
 }
 function blob(file,buf){

@@ -61,6 +61,18 @@ test('fixed anonymous catalog requests pin both metadata and files and verify ex
   await assert.rejects(f.repo.download(c.sha,{...c.skills[0],plugin:'../wrong'}));
   assert.equal(f.calls(),old);
 });
+test('only transport errors, timeouts, rate limits and temporary server failures request an early retry',async()=>{
+  const interrupted=new ReadableStream({start(controller){controller.error(new TypeError('stream closed'));}});
+  const fetchers=[
+    async()=>{throw new DOMException('timeout','TimeoutError');},
+    async()=>new Response(interrupted),
+    ...[403,408,429,500,503].map(status=>async()=>new Response('',{status}))
+  ];
+  for(const request of fetchers)await assert.rejects(repository(request).list(),{code:'catalogNetwork'});
+  for(const response of [new Response('',{status:404}),new Response('invalid'),new Response('x'.repeat(8388609))]){
+    await assert.rejects(repository(async()=>response).list(),e=>e.code!=='catalogNetwork');
+  }
+});
 test('reject incomplete trees, edited manifests, large streams without a content length, and errors',async()=>{
   const f=fake();
   f.routes.set(f.raw+'.agents/plugins/marketplace.json','{}');

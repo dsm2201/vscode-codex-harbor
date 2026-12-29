@@ -4,6 +4,7 @@ const path = require('node:path');
 const {gzipSync,gunzipSync} = require('node:zlib');
 const {runNode} = require('./transport');
 const {alias, check, slug, validate, revision, digest, ancestor, evolve} = require('./store');
+const {origin} = require('./subscriptions');
 
 // Keep each Windows OpenSSH reply below a single 32 KiB output block.
 const PAGE = 24 * 1024, MAX_BYTES = 16 * 1024 * 1024;
@@ -31,7 +32,15 @@ function identical(candidates){
   if(sources.length>40)return;
   try{
     const newest=sorted.map(revision).sort((a,b)=>a.at.localeCompare(b.at)).at(-1);
-    const merged=evolve({...first,sources},newest.by,'Объединены истории одинаковых файлов',first,rest);
+    // Keep provenance only when every copy identifies the same upstream tree.
+    // The local subscription and its approval never travel in this record.
+    const source=origin(first);
+    const common=source&&rest.every(x=>{
+      const other=origin(x);
+      return other?.plugin===source.plugin&&other.tree===source.tree;
+    });
+    const author=common?revision(first):newest;
+    const merged=evolve({...first,sources},author.by,common?author.note:'Объединены истории одинаковых файлов',first,rest);
     // Derive the same record regardless of polling order or clock skew.
     revision(merged).at=newest.at;
     return [digest(merged),merged];

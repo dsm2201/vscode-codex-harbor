@@ -3,7 +3,7 @@ const {randomUUID}=require('node:crypto');
 const {digest,check,revision}=require('./store');
 const {settings}=require('./preferences');
 const {valid,hex,repository}=require('./catalog');
-const {policy,edit,scope,origin,allowed,prepare,install,keyOf}=require('./subscriptions');
+const {policy,edit,scope,origin,subscriptionState,allowed,prepare,install,keyOf}=require('./subscriptions');
 const {recommend}=require('./recommend');
 const day=86400000,retry=1800000;
 const details='https://github.com/openai/plugins/tree/';
@@ -29,8 +29,10 @@ function rowsFor(store,map,index,issues=[]){
     const status=mine?link.tree===entry.tree?'installed':'update':owner?'shared':
       taken?'occupied':entry.unsupported?'unsupported':cfg.hidden.includes(key)?'hidden':'available';
     const reason=status==='available'?hints.get(key):undefined;
-    const issue=mine&&(snap.blocked[id]||!item||digest(item)!==link.approved)?
-      'Локальная версия изменилась':mine&&link.scope!==scope(store)?'Изменилась группа обмена':
+    const local=mine&&subscriptionState(item,link,entry);
+    const issue=mine&&(snap.blocked[id]||local==='blocked')?
+      'Локальная версия изменилась':local==='review'?'Получена другая версия. Проверьте файлы и подтвердите подписку':
+        mine&&link.scope!==scope(store)?'Изменилась группа обмена':
         status==='update'&&link.auto?issues.find(e=>e.key===key)?.reason:undefined;
     rows.push({...entry,key,status,owner,reason,issue,auto:mine&&link.auto,version:item&&revision(item).version});
     names.add(key);
@@ -76,9 +78,15 @@ function feed(vscode,store,options={}){
         if(!policy(store).value.enabled)break;
         check(!row.unsupported,'Неподдерживаемые файлы');
         const prior=allowed(store,row);
+        if(prior.review)continue;
         check(prior.link?.approved===link.approved&&prior.link.auto&&link.scope===scope(store),'Изменились настройки');
         if(!checked.has(link.sha))checked.set(link.sha,await service.follows(link.sha,index.sha));
         check(checked.get(link.sha),'Нужно проверить историю источника');
+        stillActive(ticket);
+        const active=policy(store).value;
+        if(!active.enabled)break;
+        const current=active.following.find(r=>r.id===link.id);
+        if(!current?.auto||digest(current)!==digest(link)||link.scope!==scope(store))continue;
         const files=await service.download(index.sha,row);
         stillActive(ticket);
         const plan=prepare(store,index.sha,row,files);
@@ -86,6 +94,12 @@ function feed(vscode,store,options={}){
         install(store,plan,{dirty,auto:true,background:true});
         report.updated.push(row.id);
       }catch(e){
+        if(e.code==='catalogNetwork'){
+          report.next=now()+retry;
+          report.issues.push({key,reason:'Сбой загрузки. Версия сохранена, повтор через 30 минут'});
+          // Avoid hitting the same unavailable service for every subscription.
+          break;
+        }
         report.issues.push({key,reason:e.message==='Изменены файлы или правила вызова'?e.message:
           'Автообновление приостановлено. Проверьте версию и файлы'});
       }
@@ -95,7 +109,7 @@ function feed(vscode,store,options={}){
   async function scan(force=false,refresh=()=>{}){
     if(busy||!alive()||!vscode.workspace.isTrusted||(!force&&preview&&now()-preview.opened<1800000))return;
     const prior=store.local('catalog-check'),at=now(),enabled=policy(store).value.enabled;
-    if(!force&&(!enabled||prior?.next>at&&prior.next-at<=day))return;
+    if(!force&&(!enabled||!prior?.lease&&prior?.next>at&&prior.next-at<=day))return;
     if(prior?.lease&&prior.started<=at&&prior.expires>at){
       if(force){info='Проверка уже запущена в другом окне';refresh();}
       return;
@@ -120,7 +134,7 @@ function feed(vscode,store,options={}){
       if((!force&&report.notice!==prior?.notice&&(suggestions.length+attention.length))||report.updated.length)
         message='Harbor · рекомендаций '+suggestions.length+' · требуют проверки '+attention.length+' · обновлено '+report.updated.length;
     }catch{
-      report.error=true;report.next=at+retry;
+      report.error=true;report.next=now()+retry;
     }finally{
       busy=false;
       const current=store.local('catalog-check');
@@ -144,6 +158,7 @@ function feed(vscode,store,options={}){
       if(msg.key)check(entry(msg.key,c).plugin===name,'Выберите источник в каталоге');
       return vscode.env.openExternal(vscode.Uri.parse(details+c.sha+'/plugins/'+name+suffix));
     }
+    if(msg.type==='catalogCancel'){generation++;preview=undefined;info=undefined;refresh();return;}
     if(busy)return;
     info=undefined;
     if(msg.type==='catalogToggle'){
@@ -152,7 +167,6 @@ function feed(vscode,store,options={}){
       if(policy(store).value.enabled)return scan(true,refresh);
       return;
     }
-    if(msg.type==='catalogCancel'){preview=undefined;refresh();return;}
     if(msg.type==='catalogRestore'){edit(store,p=>{p.hidden=[];});refresh();return;}
     if(msg.type==='catalogPause'){
       edit(store,p=>{const link=p.following.find(r=>keyOf(r)===msg.key);if(link)link.auto=false;});
@@ -181,8 +195,9 @@ function feed(vscode,store,options={}){
       check(plan&&plan.token===msg.token&&keyOf(plan.row)===msg.key&&plan.row.tree===row.tree,
         'Откройте просмотр выбранной версии');
       const cfg=settings(store),auto='Одобрить и автообновлять',once='Только эту версию';
+      const enabled=policy(store).value.enabled;
       const target=cfg.auto?'Автообмен с '+cfg.peers.join(', '):'Сохранение на этом ПК. Дальнейший обмен зависит от настроек SCS';
-      const resume=policy(store).value.enabled?'':' Выбор автообновления возобновит фоновые проверки для всех подписок этого ПК.';
+      const resume=enabled?'':' Выбор автообновления возобновит фоновые проверки для всех подписок этого ПК.';
       const choice=await vscode.window.showWarningMessage('Добавить $'+row.id+' в библиотеку Codex?',{
         modal:true,detail:['openai/plugins · '+row.plugin+' · '+plan.sha.slice(0,12)+' · файлов '+plan.item.files.length,
           target+'.','Инструкции могут влиять на ответы и действия Codex. Подключения плагина отдельно не устанавливаются.',
@@ -191,12 +206,13 @@ function feed(vscode,store,options={}){
       if(choice!==auto&&choice!==once)return;
       trusted();
       check(preview===plan&&entry(msg.key).tree===row.tree,'Обновите просмотр');
-      const saved=install(store,plan,{dirty,auto:choice===auto});
-      preview=undefined;
+      const saved=install(store,plan,{dirty,auto:choice===auto,enabled});
       info='$'+row.id+(saved?' · сохранено в библиотеке':' · подписка обновлена')+(cfg.auto?' · включён обмен с группой':'');
-      if(choice===auto&&!policy(store).value.enabled)edit(store,p=>{p.enabled=true;});
       if(saved)changed();
-    }finally{busy=false;if(alive())refresh();}
+    }finally{
+      if(msg.type==='catalogApprove'&&preview?.token===msg.token)preview=undefined;
+      busy=false;if(alive())refresh();
+    }
   }
   return {state,scan,handle,close:()=>{generation++;preview=undefined;}};
 }

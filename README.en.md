@@ -57,6 +57,10 @@ Background checks default to on for trusted windows with both discovery and auto
 
 Review the files, license, instructions and dependencies before approving. Choose a single version or allow subsequent text changes without another prompt. Skills can influence Codex actions. Harbor checks the pinned files, repository ancestry, local revision, membership, file list and invocation policy. It keeps existing files if the upstream skill disappears. The original PC owns the subscription and needs an active trusted window. SCS distributes approved revisions to the confirmed group and catches up after reconnection. Stop automatic updates for a skill in the library view. Only supported text packages are eligible. Plugin accounts, MCP connections and commands require separate setup.
 
+Canceling a review invalidates its confirmation. If another window changes the background setting during confirmation, reopen the review. Temporary connection failures during comparison or download keep the current files and schedule another check in 30 minutes.
+
+When two PCs independently approve identical files from the same upstream tree before syncing, each keeps its own update preference. If another subscription delivers a different revision first, review it against the upstream files in the library view to renew local approval. Matching files stay in place.
+
 ### Local skill discovery
 
 Enable local discovery in Skills → Automation on each trusted PC. Harbor checks user folders under `~/.agents/skills` and `~/.codex/skills`, excluding `.system`. The current files stay in place. Harbor versions SKILL.md, optional agents/openai.yaml and UTF-8 reference documents (md, txt, json, yaml or yml) together, up to 64 files and 192 KiB per skill. All group members receive managed content when sync is enabled. Review sensitive material before opting in.

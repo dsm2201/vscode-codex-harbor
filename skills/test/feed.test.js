@@ -52,8 +52,47 @@ function setup(t,device='one'){
     await command('catalogPreview');clock.choice=choice;
     await command('catalogApprove',{token:state().preview.token});
   };
-  return {s,clock,vs,f,command,make,state,approve,map,cwd};
+  return {s,clock,vs,f,command,make,state,approve,map,cwd,service};
 }
+test('cancelling the native confirmation revokes the approval token',async t=>{
+  const {s,f,clock,command,state}=setup(t);
+  await f.scan();await command('catalogPreview');
+  const token=state().preview.token;
+  await command('catalogApprove',{token});
+  clock.choice=0;
+  await assert.rejects(command('catalogApprove',{token}));
+  assert.equal(s.current(id).status,'absent');
+});
+test('a pause in a second window during approval wins over a stale automatic choice',async t=>{
+  const {s,f,clock,make,approve}=setup(t),other=make();
+  await f.scan();
+  clock.before=()=>{void other.handle({type:'catalogToggle'},()=>{});};
+  await assert.rejects(approve());
+  assert.equal(policy(s).value.enabled,false);
+  assert.equal(s.current(id).status,'absent');
+  delete clock.before;
+  await approve();
+  assert.equal(policy(s).value.enabled,true);
+  assert.equal(s.current(id).status,'clean');
+});
+test('an interrupted comparison or download preserves the old version and retries once in 30 minutes',async t=>{
+  for(const step of ['follows','download']){
+    const {s,f,clock,service,make,approve,state}=setup(t),other=make();
+    await f.scan();await approve();
+    const before=s.current(id).item,original=service[step];
+    service[step]=()=>require('../lib/catalog').repository(async()=>new Response('',{status:503})).follows(hash(1),hash(2));
+    clock.rev++;clock.at+=86400000;
+    await f.scan();
+    assert.deepEqual(s.current(id).item,before);
+    assert.equal(state().next,clock.at+1800000);
+    assert.match(state().rows[0].issue,/повтор/i);
+    service[step]=original;
+    clock.at+=1799999;await other.scan();assert.equal(clock.requests,2);
+    clock.at++;await Promise.all([f.scan(),other.scan()]);
+    assert.equal(clock.requests,3);assert.equal(clock.changed,2);
+    assert.equal(state().attention,0);assert.equal(state().next,clock.at+86400000);
+  }
+});
 test('local recommendations respect project opt-in, mute, copies, suggestion controls and actual dependencies',t=>{
   const {map,cwd}=setup(t),row=map.routes[0];
   fs.writeFileSync(path.join(cwd,'package.json'),JSON.stringify({dependencies:{next:'example','sample-package':'1','ambiguous':'2'},description:'openai'}));
@@ -101,6 +140,38 @@ test('one daily lease for two windows, no overlap, no duplicate prompt, offline 
   await command('catalogToggle');clock.at+=86400000;await f.scan();assert.equal(clock.requests,3);
   await command('catalogToggle');assert.equal(clock.requests,4);
 });
+test('a crashed manual check is reclaimed after the lease even if the previous daily check is still fresh',async t=>{
+  const {s,clock,f,make}=setup(t);
+  await f.scan();
+  const prior=s.local('catalog-check');
+  s.writeLocal('catalog-check',{...prior,lease:'former-window',started:clock.at,expires:clock.at+600000},prior);
+  clock.at+=599999;await make().scan();assert.equal(clock.requests,1);
+  clock.at++;await make().scan();assert.equal(clock.requests,2);
+  assert.equal(s.local('catalog-check').lease,undefined);
+  assert.equal(s.local('catalog-check').next,clock.at+86400000);
+});
+test('in-flight updates stop after a pause, loss of trust or a competing window taking over an expired lease',async t=>{
+  for(const reason of ['pause','single','trust','expiry','superseded']){
+    const {s,clock,f,make,approve,vs,service}=setup(t),other=make();
+    await f.scan();await approve();
+    const item=s.current(id).item,original=service.follows;
+    service.follows=async (...args)=>{
+      if(reason==='pause')await other.handle({type:'catalogToggle'},()=>{});
+      if(reason==='single')await other.handle({type:'catalogPause',key},()=>{});
+      if(reason==='trust')vs.workspace.isTrusted=false;
+      if(reason==='expiry')clock.at+=600001;
+      if(reason==='superseded'){
+        const prior=s.local('catalog-check');
+        s.writeLocal('catalog-check',{next:clock.at+1000,notice:'newer'},prior);
+      }
+      return original(...args);
+    };
+    clock.rev++;await f.scan(true);
+    assert.equal(clock.files,1,reason);
+    assert.deepEqual(s.current(id).item,item);
+    if(reason==='superseded')assert.equal(s.local('catalog-check').notice,'newer');
+  }
+});
 test('a scheduled check waits for an active review and a stale confirmation cannot install',async t=>{
   const {s,f,command,clock,state,make}=setup(t);
   await f.scan();clock.at+=86400000-100;
@@ -118,19 +189,55 @@ test('corrupt subscriptions stop the feed without taking down library controls',
   const panel=require('../lib/control').controls(vs,s).state({...map,items:[],catalog:[],installed:[],blocked:[]});
   assert.ok(panel.catalog.damaged);assert.equal(panel.projects.length,1);
 });
+function connect(a,b,c){
+  const stores={two:b.s,three:c.s};
+  return group(a.s,true,async(name,msg)=>{
+    assert.deepEqual(msg.members,['one','three','two']);assert.ok(stores[name]);
+    if(msg.method==='read')return stores[name].snapshot();
+    if(msg.method==='apply')return stores[name].apply(msg.changes);
+    return stores[name].remember(msg.items);
+  });
+}
+test('independent approvals of identical upstream files survive a merge without granting permission to a third PC',async t=>{
+  const a=setup(t),b=setup(t,'two'),c=setup(t,'three');
+  for(const x of [a,b])await x.f.scan();
+  await a.approve(0);await b.approve(1);
+  const g=connect(a,b,c),send=async()=>g.commit(await g.inspect());
+  assert.equal((await send()).applied.length,3);
+  await c.f.scan();
+  assert.equal(a.state().attention,0);assert.equal(b.state().attention,0);
+  assert.equal(a.state().rows[0].auto,true);assert.equal(b.state().rows[0].auto,false);
+  assert.equal(c.state().rows[0].status,'shared');assert.equal(policy(c.s).value.following.length,0);
+  a.clock.rev++;await a.f.scan(true);assert.equal(a.clock.changed,2);
+  assert.equal((await send()).applied.length,2);
+  b.clock.rev++;await b.f.scan(true);
+  const before=b.s.current(id).item;
+  assert.ok(b.state().attention);
+  await b.approve(1);
+  assert.deepEqual(b.s.current(id).item,before);
+  assert.equal(b.state().attention,0);assert.equal(b.state().rows[0].auto,false);
+  assert.equal((await g.inspect()).rows.length,0);
+});
+test('a peer with matching source labels and different content cannot inherit automatic approval',async t=>{
+  const {f,s,clock,approve,command,state}=setup(t);
+  await f.scan();await approve();
+  const old=s.current(id).item;
+  const files=old.files.map(x=>({...x,text:x.text+' changed'}));
+  const {evolve,packages}=require('../lib/store');
+  const changed=evolve({id,...packages.validate(id,files),files,sources:[]},'two',revision(old).note,old,[old]);
+  s.save(changed,digest(old));
+  await assert.rejects(command('catalogPreview'),/отличаются/);
+  clock.rev++;await f.scan(true);
+  assert.deepEqual(s.current(id).item,changed);
+  assert.equal(state().attention,1);assert.equal(clock.changed,1);
+});
 test('confirmed subscription follows clean revisions, saves history and never approves another source on a peer',async t=>{
   const a=setup(t),b=setup(t,'two'),c=setup(t,'three');
   const {s,f,clock,approve}=a;
   await f.scan();await approve();
   const first=s.current(id).item;
   assert.equal(revision(first).version,'1.0.0');assert.equal(policy(s).value.following[0].auto,true);
-  const stores={two:b.s,three:c.s};
-  const g=group(s,true,async(name,msg)=>{
-    assert.deepEqual(msg.members,['one','three','two']);assert.ok(stores[name]);
-    if(msg.method==='read')return stores[name].snapshot();
-    if(msg.method==='apply')return stores[name].apply(msg.changes);
-    return stores[name].remember(msg.items);
-  });
+  const g=connect(a,b,c);
   const send=async()=>g.commit(await g.inspect());
   assert.equal((await send()).applied.length,2);
   assert.deepEqual(b.s.current(id).item,first);assert.equal(policy(c.s).value.following.length,0);
