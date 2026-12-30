@@ -8,6 +8,13 @@ try {
     $editor = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $cli) '..\Code.exe'))
     $preview = Join-Path $env:LOCALAPPDATA 'CodexHandoff\WizardPreview'
     $userData = Join-Path $preview 'editor'
+    # This persistent preview uses its own key and must also own its GitHub session store.
+    $shared = Join-Path $preview 'shared'
+    foreach ($directory in @($preview,$shared,(Join-Path $shared 'sharedStorage'))) {
+        if ((Test-Path -LiteralPath $directory) -and ((Get-Item -LiteralPath $directory -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'The preview requires a separate directory without links.'
+        }
+    }
     $extDir = Join-Path $preview 'extensions'
     $profile = Join-Path $userData 'User'
     $ui = Join-Path $profile 'settings.json'
@@ -34,12 +41,12 @@ try {
     $stamp = Join-Path $preview 'vsix.sha256'
     $hash = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash
     if (!(Test-Path -LiteralPath $stamp) -or [IO.File]::ReadAllText($stamp) -ne $hash -or !(Test-Path -LiteralPath (Join-Path $extDir 'dsm2201.codex-handoff-@version@\extension.js'))) {
-        & $cli --user-data-dir $userData --extensions-dir $extDir --install-extension $package --force
+        & $cli --user-data-dir $userData --shared-data-dir $shared --extensions-dir $extDir --install-extension $package --force
         if ($LASTEXITCODE) {throw 'Could not install preview VSIX.'}
         [IO.File]::WriteAllText($stamp,$hash)
     }
     if ($env:HANDOFF_PREPARE_ONLY -ne '1') {
-        $arguments = '--user-data-dir "' + $userData + '" --extensions-dir "' + $extDir + '" --extensionDevelopmentPath="' + $codex.FullName + '" --skip-welcome --skip-release-notes --disable-updates --reuse-window'
+        $arguments = '--user-data-dir "' + $userData + '" --shared-data-dir "' + $shared + '" --extensions-dir "' + $extDir + '" --extensionDevelopmentPath="' + $codex.FullName + '" --skip-welcome --skip-release-notes --disable-updates --reuse-window'
         Start-Process -FilePath $editor -ArgumentList $arguments -WindowStyle Normal
     }
 } catch {

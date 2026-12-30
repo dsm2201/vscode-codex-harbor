@@ -2,15 +2,13 @@
 const fs=require("node:fs"),path=require("node:path"),{spawn,execFileSync}=require("node:child_process"),os=require("node:os");
 // Disposable VS Code instance. Only local screenshots in the printed temporary directory.
 // This test uses a stub Codex extension. Do not publish the captures from device diagnostics.
-const editor=path.join(process.env.LOCALAPPDATA,"Programs","Microsoft VS Code","Code.exe");
 const chats=process.argv.includes("--chats");
 // Explicit opt-in for the public network smoke. No skill is approved.
 const catalog=!chats&&process.argv.includes("--catalog");
 const skills=!chats&&(catalog||process.argv.includes("--skills"));
 const root=fs.mkdtempSync(path.join(os.tmpdir(),"harbor-ui-")),dir=path.join(root,"test"),report=path.join(root,"report"),done=path.join(root,"done");
-const user=path.join(root,"data"),extensions=path.join(root,"extensions"),unpack=path.join(extensions,"package");
-const env={...process.env,HOME:root,USERPROFILE:root,APPDATA:root,LOCALAPPDATA:root};
-for(const k of Object.keys(env))if(/^(VSCODE_|CODEX_)/i.test(k)||k==="ELECTRON_RUN_AS_NODE")delete env[k];
+const {editor,env,flags,user,extensions}=require("./isolatedCode").isolatedCode(root);
+const unpack=path.join(extensions,"package");
 for(const d of [dir,unpack,path.join(user,"User")])fs.mkdirSync(d,{recursive:true});
 const vsix=path.join(process.cwd(),"release","codex-handoff-"+require(path.resolve("package.json")).version+".vsix");
 execFileSync("tar.exe",["-xf",vsix,"-C",unpack],{windowsHide:true});
@@ -93,7 +91,7 @@ function fixture({root,report,done,workspace,skills,catalog}){
 }
 fs.writeFileSync(path.join(dir,"index.js"),"("+fixture.toString()+")("+JSON.stringify({root,report,done,workspace,skills,catalog})+");");
 console.log(root);
-const child=spawn(editor,["--new-window","--remote-debugging-address=127.0.0.1","--remote-debugging-port=0","--disable-workspace-trust","--disable-updates","--skip-welcome","--skip-release-notes","--user-data-dir",user,"--extensions-dir",extensions,"--extensionDevelopmentPath="+dir,...(workspace?[workspace]:[])],{env,stdio:"ignore",windowsHide:true});
+const child=spawn(editor,[...flags,"--new-window","--remote-debugging-address=127.0.0.1","--remote-debugging-port=0","--disable-workspace-trust","--disable-updates","--skip-welcome","--skip-release-notes","--extensionDevelopmentPath="+dir,...(workspace?[workspace]:[])],{env,stdio:"ignore",windowsHide:true});
 child.unref();
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function wait(i){

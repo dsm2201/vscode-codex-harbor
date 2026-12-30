@@ -5,16 +5,12 @@ const fs=require("node:fs"),path=require("node:path"),os=require("node:os");
 const {spawnSync,spawn}=require("node:child_process");
 const assert=require("node:assert/strict");
 const root=fs.mkdtempSync(path.join(os.tmpdir(),"handoff-isolated-"));
-const editor=path.join(process.env.LOCALAPPDATA,"Programs","Microsoft VS Code","Code.exe");
-const flags=["--user-data-dir",path.join(root,"data"),"--extensions-dir",path.join(root,"extensions")];
+const {editor,env,flags}=require("./isolatedCode").isolatedCode(root);
 const older=path.resolve(process.argv[2]);
 const version=require("../package.json").version;
 const candidate=path.resolve(__dirname,"..","release","codex-handoff-"+version+".vsix");
 const fixture=path.join(root,"fixture");
 const report=path.join(root,"test.json");
-const env={...process.env};
-for(const k of Object.keys(env))if(/^(VSCODE_|CODEX_)/i.test(k)||k==="ELECTRON_RUN_AS_NODE")delete env[k];
-for(const k of ["HOME","USERPROFILE","APPDATA","LOCALAPPDATA"])env[k]=root;
 const bin=path.dirname(editor);
 const stamp=fs.readFileSync(path.join(bin,"bin","code.cmd"),"utf8").match(/\\([a-f0-9]+)\\resources\\app\\out\\cli\.js/i)?.[1];
 const result=spawnSync(editor,[path.join(bin,stamp||"","resources","app","out","cli.js"),...flags,"--install-extension",older],{

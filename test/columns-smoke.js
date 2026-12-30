@@ -52,9 +52,9 @@ function test(opts){
     };
 }
 fs.writeFileSync(path.join(dir,"index.js"),"("+test.toString()+")("+JSON.stringify({lib,report})+");");
-const env={...process.env};
-for(const k of Object.keys(env))if(k.startsWith("VSCODE_")||k==="ELECTRON_RUN_AS_NODE")delete env[k];
-const child=spawn(path.join(env.LOCALAPPDATA,"Programs/Microsoft VS Code/Code.exe"),["--new-window","--disable-workspace-trust","--disable-updates","--skip-welcome","--skip-release-notes","--user-data-dir",path.join(root,"user"),"--extensions-dir",path.join(root,"extensions"),"--extensionDevelopmentPath="+dir],{env,stdio:"ignore",windowsHide:true});
+const {editor,env,flags}=require("./isolatedCode").isolatedCode(root,"user");
+console.log(root);
+const child=spawn(editor,[...flags,"--new-window","--disable-workspace-trust","--disable-updates","--skip-welcome","--skip-release-notes","--extensionDevelopmentPath="+dir],{env,stdio:"ignore",windowsHide:true});
 child.unref();
 let n=0;
 const poll=setInterval(()=>{
