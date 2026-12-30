@@ -29,7 +29,7 @@ function prepare({root,user,extensions,dir}){
         module.exports.Catalog=class{
             constructor(){
                 this.dir=root;this.devices=[{id:"local",name:"Desktop",local:true,watch:()=>null},
-                    {id:"remote",name:"Remote",local:false,watch:()=>null}];
+                    {id:"a".repeat(20),name:"Remote",local:false,watch:()=>null}];
             }
             assertCurrent(){}
             close(){}
@@ -87,7 +87,7 @@ function prepare({root,user,extensions,dir}){
                 if(method!=="handoff/move"||p.op!=="board")throw Error("Read-only fixture");
                 const machine=this.spec.id;
                 const rows=threads.slice(machine==="local"?0:2,machine==="local"?2:5).map((t,i)=>({
-                    ...t,project:{machine:i?machine:"remote",user:"demo",name:"Remote",cwd:t.project},
+                    ...t,project:{machine:i?machine:"a".repeat(20),user:"demo",name:"Remote",cwd:t.project},
                     state:i?"done":machine==="local"?"working":"waiting",running:!i,percent:i?12:42
                 }));
                 return {value:{protocol:1,machine,user:"demo",roots:[],rows}};
@@ -160,9 +160,20 @@ function activate(ctx,{root,report,done,workspace}){
                 assert.equal(win.tabGroups.all.length,1);
             }
             fs.writeFileSync(report+2,"ok");await wait(()=>fs.existsSync(done+2));
+            // A native remote tab is absent from the local picker. Its
+            // verified profile must follow the actual route even in one group.
+            const host="a".repeat(20),remote=require("node:crypto").randomUUID();
+            require(path.join(lib,"panelRoutes")).remember(root,[{id:remote,host}]);
+            require(path.join(lib,"model")).save(path.join(root,"desk-live",process.pid+"-"+host+".json"),{
+                started:Date.now()-process.uptime()*1000,router:process.pid,
+                info:{label:"DemoProfile",at:Date.now(),windows:[{remaining:71,minutes:300}],models:[]}});
+            const uri=vs.Uri.from({scheme:"openai-codex",authority:"route",path:"/local/"+remote});
+            await run("vscode.openWith",uri,"chatgpt.conversationEditor",{preview:false});
+            await wait(()=>win.tabGroups.activeTabGroup.activeTab?.input?.uri?.path===uri.path);
+            fs.writeFileSync(report+3,"ok");await wait(()=>fs.existsSync(done+3));
             await run("codexHandoff.tasks");
             await wait(()=>fs.existsSync(path.join(root,"tasksOK")));
-            fs.writeFileSync(report+3,"ok");await wait(()=>fs.existsSync(done+3));
+            fs.writeFileSync(report+4,"ok");await wait(()=>fs.existsSync(done+4));
         }catch(e){fs.writeFileSync(report,e.stack);}
         finally{await run("workbench.action.closeWindow");}
     },30);

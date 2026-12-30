@@ -112,12 +112,15 @@ async function wait(i){
  let id=0;
  const send=(method,params)=>new Promise((resolve,reject)=>{const ticket=++id;ws.onmessage=({data})=>{const m=JSON.parse(data);if(m.id===ticket)m.error?reject(m.error):resolve(m.result)};ws.send(JSON.stringify({id:ticket,method,params}))});
  await send("Emulation.setDeviceMetricsOverride",{width:840,height:940,deviceScaleFactor:1,mobile:false});
- for(let i=0;i<(chats?4:7);i++){
+ for(let i=0;i<(chats?5:7);i++){
     await wait(i);
     if(i===6||chats&&i===1)await send("Emulation.setDeviceMetricsOverride",{width:525,height:770,deviceScaleFactor:1,mobile:false});
+    if(chats&&i===3)await send("Emulation.setDeviceMetricsOverride",{width:840,height:940,deviceScaleFactor:1,mobile:false});
     await sleep(475);
     const {result:r}=await send("Runtime.evaluate",{expression:'document.querySelector(".part.statusbar")?.innerText',returnByValue:true});
     if(chats&&i===2&&!r.value.includes("42%"))throw Error("Missing context reading: "+r.value);
+    if(chats&&i===3&&(!r.value.includes("DemoProfile")||!r.value.includes("71%")||/Колонки|Фокус/.test(r.value)))
+        throw Error("Unexpected remote status bar: "+r.value);
     console.log("section",i,i===0||chats&&i===2?r.value:"ok");
     if(skills&&i===6)console.log("Skill startup, new folder in second root and policy file update ok");
     if(catalog&&i===6)console.log("Public catalog in isolated VS Code",fs.readFileSync(report+"catalog","utf8"),"skills, no installs");

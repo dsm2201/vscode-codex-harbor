@@ -49,7 +49,7 @@
             if(h.loading){fragment.append(section);continue;}
             const rows=h.rows.filter(t=>(!by("active").checked||t.active)&&[h.name,t.title,t.folder,t.project].join(" ").toLowerCase().includes(query))
                 .sort((a,b)=>rank(a)-rank(b));
-            if(h.offline)section.append(element("small","Проверьте подключение и версии Harbor на обоих ПК."));
+            if(h.offline)section.append(element("small",h.issue||"Проверьте подключение и версии Harbor на обоих ПК."));
             else if(!rows.length)section.append(element("small",query||by("active").checked?"Нет совпадений":"Здесь пока нет чатов"));
             const count=current[h.id]||Math.max(6,active(h));
             for(const t of rows.slice(0,count))section.append(card(h,t));
@@ -65,12 +65,12 @@
         if(focus)[...list.querySelectorAll("button")].find(b=>b.dataset.key===focus)?.focus({preventScroll:true});
         by("refresh").disabled=busy;
     }
-    function history(entries){
+    function history(entries,limit=entries.length){
         by("history").hidden=!entries.length;
         const box=by("events");box.replaceChildren();
         const pending=entries.filter(e=>!["done","stopped"].includes(e.phase)).length;
         if(pending)by("history").open=true;
-        for(const e of entries){
+        for(const e of entries.slice(0,limit)){
             const state=e.phase==="done"?"Завершено":e.phase==="stopped"?"Остановлено":"Проверьте оба ПК";
             const rows=e.legs.map(r=>[
                 r.from+" → "+r.to+"   ·   "+r.project+"   "+r.path,
@@ -78,8 +78,13 @@
                 r.target&&"Продолжение "+r.target+(r.rolledBack?" · в архиве":""),
                 r.published&&e.phase!=="done"&&"Проверьте папку назначения. Harbor не удаляет готовые копии."
             ].filter(Boolean).join("\n"));
-            const record=element("div",[new Date(e.time).toLocaleString()+" · "+state,...rows].join("\n"),
+            const record=element("div",[new Date(e.time).toLocaleString()+" · "+state+(e.via==="chat"?" · По фразе из чата":""),...rows].join("\n"),
                 ["done","stopped"].includes(e.phase)?"":"warn");
+            if(e.phase==="done")for(const leg of e.legs)if(leg.target&&!leg.rolledBack){
+                const next=element("button","Открыть на "+leg.to,"minor");
+                next.onclick=()=>send("continuation",{id:e.id,target:leg.target});
+                record.append(element("br"),next);
+            }
             if(e.legs.some(r=>r.attempt)){
                 const check=element("button","Сверить с Codex","minor");
                 check.onclick=()=>send("inspect",{id:e.id});
@@ -87,13 +92,18 @@
             }
             box.append(record);
         }
+        if(entries.length>limit){
+            const more=element("button","Показать ещё","minor");
+            more.onclick=()=>send("history");
+            box.append(more);
+        }
     }
     window.addEventListener("message",({data:m})=>{
         if(m?.type==="board"){
             const next=JSON.stringify(m);
             if(last===next)return;
             last=next;hosts=m.hosts;by("notice").textContent="";
-            history(m.history);render();
+            history(m.history,m.historySize);render();
         }
         if(m?.type==="notice")by("notice").textContent=m.text;
         if(m?.type==="busy"){busy=m.value;render();}

@@ -113,6 +113,92 @@ function pair(){
     }
     return {jobs:[job(a,b),job(b,a)],a,b,log,records,options:{ask:async()=>true,record:r=>records.push(r)}};
 }
+test("a standalone move phrase is distinct from a quote, a question or ambiguous destination",()=>{
+    const {moveTarget}=require("../lib/deskActivity");
+    const devices=[{id:"a",name:"Laptop"},{id:"b",name:"Online"},{id:"c",name:"PC 2"}];
+    const request=text=>moveTarget([{type:"text",text}],devices);
+    assert.equal(request("Перенеси чат на ноутбук."),"a");
+    assert.equal(request("перенеси этот чат на PC 2!"),"c");
+    assert.equal(request("Перенеси чат на другой"),"unknown");
+    devices.push({id:"d",name:"Ноут"});
+    assert.equal(request("Перенеси чат на ноутбук"),"unknown");
+    for(const text of ["Пример, перенеси чат на ноутбук","«перенеси чат на ноутбук»","Перенеси чат на ноутбук?",
+        "перенеси чат на ноутбук\nпотом открой","перенеси чат на C:/tmp"])assert.equal(request(text),undefined);
+    assert.equal(moveTarget([{type:"text",text:"перенеси чат на PC 2"},{type:"image"}],devices),undefined);
+});
+test("interrupted turns and late completion do not authorize a subsequent move",()=>{
+    const {activity}=require("../lib/deskActivity");
+    const live=activity(".",()=>{},{}),key=uuid();
+    const complete=(id,status)=>live.event("local",key,{method:"turn/completed",params:{turn:{id,status}}});
+    live.note("local",key,"working","one");
+    live.move("local",key,"one","other");
+    complete("one","interrupted");
+    assert.equal(live.rows.get(key).move.completed,false);
+    live.note("local",key,"working","two");complete("one","completed");
+    assert.equal(live.rows.get(key).move,undefined);
+    assert.equal(live.rows.get(key).turn,"two");
+    complete("two","completed");live.move("local",key,"two","other");
+    assert.equal(live.rows.get(key).move.completed,true);
+});
+test("phrase copies to a new project by default and reuses a project already on the destination",()=>{
+    const {phraseJob}=require("../lib/taskBoard");
+    const {jobs:[job],a,b}=pair();
+    a.rows=[job.chat];b.roots=["root"];
+    const request={source:a.id,id:job.chat.id,target:b.id,head:"first"};
+    const copy=phraseJob(request,[a,b]);
+    assert.equal(copy.mode,"copy");assert.equal(copy.name,"folder");
+    job.chat.project.machine=b.machine;
+    assert.equal(phraseJob(request,[a,b]).mode,"ssh");
+    assert.throws(()=>phraseJob({...request,target:"unknown"},[a,b]),/unknown/);
+    assert.throws(()=>phraseJob({...request,target:a.id},[a,b]),/here/);
+    job.chat.running=true;
+    assert.throws(()=>phraseJob(request,[a,b]),/busy/);
+});
+test("a newer answer invalidates a deferred request before any lock, publish, import or archive",async()=>{
+    const {jobs:[job],log,options}=pair();
+    await assert.rejects(transfer([{...job,head:"older-turn"}],{...options,ask:assert.fail}),/changed/);
+    assert.deepEqual(log.map(r=>r[1]),["prepare","release"]);
+});
+test("the originating chat uses a verified preview, writes a local receipt and offers exactly one continuation",async t=>{
+    const {boardController}=require("../lib/taskBoard");
+    const {base}=temp(t);
+    const {jobs:[job],a,b,log}=pair();
+    const head=uuid(),openings=[],notifications=[];
+    const chat=job.chat;
+    chat.project={machine:b.machine,user:b.user,cwd:"anchor"};
+    a.rows=[chat];b.rows=[];
+    const call=a.call.bind(a);
+    a.call=async p=>{
+        const reply=await call(p);
+        if(p.op==="prepare")return {...reply,head,project:chat.project};
+        return reply;
+    };
+    const request={id:chat.id,source:a.id,target:b.id,dir:base,head};
+    let allow=false,completed=0;
+    const window={
+        withProgress:(opts,fn)=>fn({report(){}}),
+        async showWarningMessage(question,opts,yes){
+            assert.equal(opts.modal,true);assert.match(opts.detail,/first → second/);
+            assert.ok(!log.some(r=>r[1]==="lock"));
+            if(allow)return yes;
+        },
+        async showInformationMessage(message,button){notifications.push(message);return button;}
+    };
+    const controller=boardController({window,workspace:{isTrusted:true,getConfiguration:()=>({get:()=>true})},ProgressLocation:{}},
+        {globalStorageUri:{fsPath:base}},{},{active:()=>true,completed:()=>completed++,open:t=>openings.push(t)},{
+            CatalogType:class{dir=base;devices=[a,b];close(){}},
+            connectHost:async(_,h)=>Object.assign(h,{close(){},check(){}})
+        });
+    await controller.afterReply(request);
+    assert.equal(journal(base).list().length,0);assert.equal(completed,0);
+    allow=true;
+    await controller.afterReply(request);
+    const [receipt]=journal(base).list();
+    assert.equal(receipt.via,"chat");assert.equal(receipt.phase,"done");assert.equal(receipt.legs[0].archived,true);
+    assert.equal(completed,1);assert.equal(openings.length,1);assert.equal(openings[0].id,b.created);
+    assert.equal(notifications.length,1);assert.match(notifications[0],/в архиве/);
+    assert.equal(log.filter(v=>v[1]==="import").length,1);
+});
 test("cancel before locking transfers no text and makes no changes",async()=>{
     const {jobs,log,options,records}=pair();
     const result=await transfer(jobs,{...options,ask:async legs=>{assert.match(preview(legs,true),/SSH/);return false;}});

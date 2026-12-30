@@ -30,6 +30,10 @@ Codex can compact a conversation repeatedly. By default, Harbor waits until two 
 
 ## Moving work between PCs
 
+In the dedicated Harbor window send **Перенеси чат на Laptop** as a standalone message, replacing Laptop with the name of a configured PC. Keep the tab open. When that reply finishes, Harbor checks that the conversation has not advanced, locates the project and presents a preview. Review the recipient, files and archive setting before confirming. The default creates a separate project copy unless the project already lives on the destination. Use the Tasks panel for other modes. Open the continuation from the success notification or the transfer log on the computer that initiated the move.
+
+The status bar follows the active tab’s verified device and profile even if the local picker has no entry for the remote chat. Layout controls appear when there are multiple editor groups.
+
 Open **Harbor → Задачи** (Tasks) to see chats by computer, approval requests, available context readings and the project location. Opening a chat or RDP window keeps its current Codex host. Wait for a completed turn and an empty queue, save your files and choose **Перенести** (Move). You can change the Codex PC, copy the project to another machine, or do both. **Обменять** (Swap) exchanges two chats and lets you choose where to keep each project.
 
 - A new Codex thread receives the title and visible text of the current conversation, up to 3 MiB and 3,000 turns. Recent turns supply up to 64k characters of model context. Older versions, attachments, tool output and accounts stay at the source. No model request is sent during migration.
@@ -68,6 +72,8 @@ Enable local discovery in Skills → Automation on each trusted PC. Harbor check
 Unsupported files, links, duplicate locations, missing resources and suspected credentials require review. Diverging histories are kept for comparison unless every file is identical. Native records live in `~/.share-codex-skills/records-native` alongside the original single-file registry. Use Harbor 2.6.1 or later on all participating PCs. Run `node skills/cli.js discover` to preview local enrollment and add `--apply` to record eligible files locally.
 
 ## Updates
+
+Starting with 2.8.0 the background owner tracks its Harbor version separately from Codex. Future upgrades wait for turns, approvals and queues to finish, check the candidate account and open chat directories, and keep the previous owner if verification fails. The first upgrade from older versions may take about two minutes once all clients disconnect. Update all participating PCs.
 
 The download icon opens release notes and the update action. Harbor checks GitHub Releases every 12 hours. Automatic installation is opt-in. The extension verifies signed packages before requesting installation from VS Code. Reload the window after active tasks finish.
 

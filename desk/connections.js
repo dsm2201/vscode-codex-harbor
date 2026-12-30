@@ -82,7 +82,9 @@ function rpcError(err) {
   const issue = require('../lib/diagnose').reason(text)
   let message = 'Codex отклонил запрос. Проверьте проект и подключение.'
   let login = false
-  if (/locked|another (client|process|app)|already (open|in use)|writer|busy|ownership|in another/i.test(text)) {
+  const unsupported = err?.code === -32601 || /unknown (method|variant)|method not found|unsupported method|unrecognized method|обновите Harbor/i.test(text)
+  if (unsupported) message = 'Фоновый процесс не поддерживает действие. Проверьте версии Harbor и Codex на обоих ПК.'
+  else if (/locked|another (client|process|app)|already (open|in use)|writer|busy|ownership|in another/i.test(text)) {
     message = 'Чат занят другим клиентом. Дождитесь ответа и закройте этот чат там либо добавьте сообщение в очередь.'
   } else if (/rate.?limit|quota|usage limit|429/i.test(text)) message = 'Достигнут лимит профиля Codex.'
   else if (!/timeout|timed out|connection reset|network|publickey|ssh\b|forbidden|pagination|cursor|page token|\b(403|50[0234])\b/i.test(text) &&
@@ -93,9 +95,10 @@ function rpcError(err) {
   else if (/provider.*mismatch|model provider/i.test(text)) message = 'Для продолжения нужен исходный провайдер модели.'
   else if (/not found|no rollout|does not exist/i.test(text)) message = 'Чат или проект недоступен. Обновите список.'
   else if (/active turn|turn.*mismatch|steer|expected.*turn/i.test(text)) message = 'Текущий ответ уже изменился. Проверьте последние сообщения.'
-  else if (err?.code === -32601 || /experimental|unknown method/i.test(text)) message = 'Эта версия Codex не поддерживает действие.'
+  else if (/experimental/i.test(text)) message = 'Эта версия Codex не поддерживает действие.'
   const e = new Error(message)
   e.code = err?.code
+  if(unsupported)e.unsupported=true
   if(login)e.loginRequired=true
   return e
 }

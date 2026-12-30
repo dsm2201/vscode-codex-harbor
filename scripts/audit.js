@@ -17,7 +17,7 @@ for(const name of files){
 }
 for(const file of ["readme.md","changelog.md","THIRD_PARTY.md","assets/harbor.png","lib/harbor.js","lib/releases.js","lib/release-key.json","ui/harbor.html",
     "lib/executorSocket.js","lib/ws/LICENSE","lib/ws/index.js","lib/ws/lib/websocket-server.js",
-    "lib/rpcLines.js","profiles/bin/rpc-lines.js","profiles/bin/atomic-json.js",
+    "lib/rpcLines.js","lib/ownerUpgrade.js","profiles/bin/rpc-lines.js","profiles/bin/atomic-json.js",
     "lib/skillRoutes.js","skills/lib/knowledge.js","skills/lib/automation.js","skills/lib/preferences.js","skills/lib/projectSkills.js",
     "skills/lib/discovery.js","skills/lib/native.js","skills/lib/catalog.js",
     "skills/lib/feed.js","skills/lib/recommend.js","skills/lib/subscriptions.js",

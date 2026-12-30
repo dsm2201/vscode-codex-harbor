@@ -11,7 +11,7 @@ function prepareRouter(dir,config){
         return path.dirname(require("../lib/setup").stage(dir,config));
     }
     fs.copyFileSync(require.resolve("../profiles/bin/rpc-lines"),path.join(dir,"rpcLines.js"));
-    for(const file of ["moveHost.js","moveFiles.js","moveHistory.js","remoteWorkspace.js","transport.js","skillRoutes.js","chatProjects.js","deskRuntime.js","codexInstall.js","run.js","router.js","panelRoutes.js","model.js","deskHost.js","compaction.js","threadHistory.js","sessionUsage.js","continuity.js","deskActivity.js","deskStatus.js","deskProfile.js","deskActions.js","remoteImages.js","diagnose.js"]){
+    for(const file of ["moveHost.js","moveFiles.js","moveHistory.js","remoteWorkspace.js","transport.js","skillRoutes.js","chatProjects.js","ownerUpgrade.js","deskRuntime.js","codexInstall.js","run.js","router.js","panelRoutes.js","model.js","deskHost.js","compaction.js","threadHistory.js","sessionUsage.js","continuity.js","deskActivity.js","deskStatus.js","deskProfile.js","deskActions.js","remoteImages.js","diagnose.js"]){
         fs.copyFileSync(path.resolve(__dirname,"../lib",file),path.join(dir,file));
     }
     fs.writeFileSync(path.join(dir,"config.json"),JSON.stringify(config));
@@ -66,6 +66,9 @@ function harness(t,auto=false){
         'if(method==="thread/read")return tell({id,result:{thread:{id:p.threadId,cwd:label}}});',
         'if(method==="thread/resume"&&p.delay){global.late=()=>tell({id,result:{thread:{id:p.threadId,cwd:label,status:{type:"active",activeFlags:["waitingOnApproval"]}}}});return;}',
         'if(method==="thread/unsubscribe"&&global.late){tell({id,result:{status:"unsubscribed"}});global.late();global.late=null;return;}',
+        'if(method==="turn/start"&&p.clientUserMessageId==="phrase"){',
+        ' tell({id,result:{turn:{id:"requested",status:"inProgress"}}});',
+        ' return setTimeout(()=>tell({method:"turn/completed",params:{threadId:p.threadId,turn:{id:"requested",status:"completed"}}}),1400);}',
         'if(method==="turn/start")tell({id:42,method:"request",params:{threadId:p.threadId}});',
         'tell({id,result:{label,cwd:p?.cwd,model:p?.model,effort:p?.effort}});});'
     ].join("\n"));
@@ -111,6 +114,26 @@ test("local history: preserve Unicode separators in JSON between readline client
     const result=await rpc("thread/items/list",{threadId:"chat",cursor});
     assert.equal(result.params.cursor,cursor);
     assert.equal((await rpc("thread/turns/list",{threadId:"chat"})).nextCursor,"older");
+});
+test("the originating window stages a move by device id only after a confirmed native answer",{
+    timeout:12000,skip:!fs.existsSync(path.resolve(__dirname,"../assets/CodexHandoff.exe"))},async t=>{
+    const {runtime,rpc}=harness(t,true);
+    const {remember,hostKey}=require("../lib/panelRoutes");
+    const {readActivity}=require("../lib/deskActivity");
+    const host=hostKey({host:"work"}),id=require("node:crypto").randomUUID();
+    remember(runtime,[{id,host}]);
+    await rpc("initialize");
+    await rpc("thread/resume",{threadId:id});
+    const phrase="Перенеси этот чат на Спит!";
+    await rpc("turn/start",{threadId:id,clientUserMessageId:"phrase",input:[{type:"text",text:phrase}]});
+    const get=()=>readActivity(runtime).get(id);
+    for(let i=0;i<30&&!get()?.move;i++)await new Promise(r=>setTimeout(r,60));
+    assert.equal(get().move.completed,false);
+    for(let i=0;i<50&&!get().move.completed;i++)await new Promise(r=>setTimeout(r,80));
+    assert.equal(get().move.completed,true);
+    assert.equal(get().move.target,hostKey({host:"off"}));
+    assert.equal(get().move.turn,"requested");
+    assert.ok(!JSON.stringify(get()).includes(phrase));
 });
 test("verified remote successor inherits original device, choice and scoped activity without leaking control data",{
     timeout:12000,skip:!fs.existsSync(path.resolve(__dirname,"../assets/CodexHandoff.exe"))},async t=>{
