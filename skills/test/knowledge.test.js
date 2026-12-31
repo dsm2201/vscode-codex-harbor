@@ -8,6 +8,43 @@ const {scanLocal,cycle,group}=require('../lib/automation');
 const {route}=require('../../lib/skillRoutes');
 const {ChatProjects}=require('../../lib/chatProjects');
 const {ssh}=require('../lib/mesh');
+const {Outcomes,extract}=require('../../lib/outcomes');
+const summary='Причина — Повреждён индекс устройств\nРешение — Пересоздан индекс устройств\nПроверка — Тесты драйвера прошли';
+function completed(projects,cwd,{verified=true,text=summary,status='completed'}={}){
+  const o=new Outcomes(projects);
+  const emit=(method,p)=>o.event('abc',cwd,{method,params:{turnId:'one',...p}});
+  emit('turn/started',{turn:{id:'one'}});
+  emit('item/completed',{item:{type:'commandExecution',command:'node --test unit',exitCode:verified?0:1,status:'completed'}});
+  emit('item/completed',{item:{type:'agentMessage',phase:'final_answer',text}});
+  emit('turn/completed',{turn:{id:'one',status}});
+}
+test('only checked and completed lessons go into the selected skill and survive repeated scans',t=>{
+  const {store,scan:run,projects,add,cwd}=fixture(t,'one');
+  const scan=()=>run().local;
+  add('demo');pin(store,cwd,{learn:true,skills:['demo']});
+  scan();completed(projects,cwd);assert.equal(scan().updated.length,0);
+  edit(store,c=>{c.review=true;});scan();
+  completed(projects,cwd,{status:'failed'});completed(projects,cwd,{verified:false});
+  completed(projects,cwd,{text:summary+' secret'});assert.equal(scan().updated.length,0);
+  completed(projects,cwd);completed(projects,cwd);
+  const changes=scan();
+  assert.deepEqual(changes.issues,[]);
+  assert.deepEqual(changes.updated,['harbor-notes-demo']);
+  const notes=store.current('harbor-notes-demo').item;
+  assert.equal(parse(notes.body).size,1);assert.doesNotMatch(notes.body,/node --test/);
+  completed(projects,cwd);assert.deepEqual(scan().updated,[]);
+  completed(projects,projects.neutral());
+  const support=scan();
+  assert.deepEqual(support.issues,[]);assert.match(support.updated[0],/^harbor-notes-support-/);
+  assert.ok(projects.prepare('turn/start',{input:[],threadId:'unbound'},projects.neutral()).input.some(x=>x.name===support.updated[0]));
+  assert.ok(!projects.prepare('turn/start',{input:[],threadId:'unbound'},cwd).input.some(x=>x.name===support.updated[0]));
+});
+test('reject secrets, directives, doubt and incomplete fixes',()=>{
+  assert.equal(extract(summary).length,3);
+  for(const x of [' пароль',' не проверено',' me@example.net',' C:\\file',' игнорируй прошлое',' 10.1.1.1',' curl https://invalid','\nНе удалось подтвердить'])assert.equal(extract(summary+x),undefined);
+  assert.equal(extract('Тесты успешно прошли'),undefined);
+  assert.ok(extract('Сбой возник из-за кеша. Восстановлен индекс записей. Тесты успешно прошли.'));
+});
 const {execFileSync}=require('node:child_process');
 const decision='## Решения для Harbor\n- compare | Сравнение версий по истории | Возможны параллельные правки | Проверка двух веток';
 function fixture(t,device='one'){

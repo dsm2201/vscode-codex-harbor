@@ -118,7 +118,7 @@ function projectIndex(store,roots=defaultRoots()){
   }
   const order=(a,b)=>a.cwd.localeCompare(b.cwd);
   return {version:1,items:items.sort(order),routes:routes.sort(order),catalog:selection.catalog(entries,installed),installed:[...installed].sort(),
-    blocked:Object.keys(blocked),suggest:cfg.suggest};
+    blocked:Object.keys(blocked),suggest:cfg.suggest,review:cfg.review===true};
 }
 function publish(store,roots,result=projectIndex(store,roots||defaultRoots())){
   const data=JSON.stringify(result,null,2);

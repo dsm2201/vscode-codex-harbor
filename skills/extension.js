@@ -78,7 +78,7 @@ function activate(context) {
     busy=true;
     try{
       const cfg=prefs.settings(store);
-      if(!force&&!cfg.auto&&!cfg.adopt&&!cfg.projects.some(p=>p.learn))return;
+      if(!force&&!cfg.auto&&!cfg.adopt&&!cfg.review&&!cfg.projects.some(p=>p.learn))return;
       const result=await cycle(store,{force,dirty});
       if(!result||disposed)return;
       recent=result.recent;
@@ -111,13 +111,13 @@ function activate(context) {
         if(msg.type==='reload'){refresh();return;}
         if(msg.type==='run')return tick(true);
         if(msg.type?.startsWith('catalog'))return control.handle(msg,()=>refresh());
-        if(['adopt','autoGroup','interval','suggest','gitList','gitCompare','pin','mute','learn','preview','gitDoc','gitOpen','gitUpdate'].includes(msg.type)){
+        if(['review','adopt','autoGroup','interval','suggest','gitList','gitCompare','pin','mute','learn','preview','gitDoc','gitOpen','gitUpdate'].includes(msg.type)){
           if(!msg.type.startsWith('git')&&msg.type!=='preview')check(!busy,'Идёт обмен');
           await control.handle(msg,()=>{
             if(msg.type==='autoGroup')recent=undefined;
             refresh();
           });
-          if(['adopt','learn','pin'].includes(msg.type))localRefresh();
+          if(['review','adopt','learn','pin'].includes(msg.type))localRefresh();
           return;
         }
         const id=slug(msg.id);
@@ -280,6 +280,8 @@ function activate(context) {
     })||path.basename(file)==='PROJECT_CONTEXT.md')localRefresh();
   })));
   if(workspace.createFileSystemWatcher&&vscode.RelativePattern){
+    const receipts=workspace.createFileSystemWatcher(new vscode.RelativePattern(store.state,'verified-v1/*/*.json'));
+    keep(receipts,receipts.onDidCreate(localRefresh),receipts.onDidChange(localRefresh));
     for(const root of [store.root,store.fallback]){
       const files=workspace.createFileSystemWatcher(new vscode.RelativePattern(root,'*/**/*'));
       keep(files,files.onDidCreate(localRefresh),files.onDidChange(localRefresh),files.onDidDelete(localRefresh));

@@ -51,6 +51,8 @@ Open **Harbor → Задачи** (Tasks) to see chats by computer, approval requ
 
 ## Skills, projects and DevSync
 
+Enable task review in Skills on the chat host and enable decisions for each participating project. After a successful test or diagnostic command, Harbor locally looks for a short cause, fix and verification in the final answer. Ambiguous summaries and detected secrets are skipped. General Harbor chats contribute to a separate support skill per device. Each skill holds 32 decisions. Check version history before group sync, since filters cannot identify every private detail. Turning review off preserves existing versions.
+
 The built-in library uses the existing ShareCodexSkills records. Disable the separate extension to use the integrated panel. Bind skills to a folder, preview selection using sample text locally, or declare them in AGENTS.md with `Harbor skills — $sample-app $sample-tests`. Harbor can suggest up to two related skills. A new SSH move retains skill names and resolves files on the machine running Codex.
 
 Enable learning for trusted working folders only. Save verified decisions under `## Harbor decisions` in PROJECT_CONTEXT.md. Each line uses `- stable-key | decision | reason | verification`. Keep each field between 4 and 220 characters. Reuse a key to revise a decision. Harbor keeps previous versions and stops for manual changes. Exclude credentials, commands, paths and personal details. Removing a line preserves the stored decision.

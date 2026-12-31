@@ -78,6 +78,28 @@ function coverage(store,row){
 }
 function learn(store,map,{dirty=()=>false}={}){
   const cfg=settings(store),updated=[],issues=[];
+  const review=cfg.review===true&&map.review===true;
+  const {collect,ack}=require('../../lib/outcomes');
+  if(review)try{
+    const input=collect(store.state,'support');
+    if(input.size){
+      const id='harbor-notes-support-'+digest(cfg.device).slice(0,10);
+      const {item:old,status}=store.current(id);
+      const build=v=>({...fields(id,cfg.device,'',v),sources:[],title:'Проверенные решения поддержки',
+        body:fields(id,cfg.device,'',v).body.replace('из PROJECT_CONTEXT.md','по итогам диагностики'),
+        description:'Проверенные приёмы диагностики в общих чатах Harbor. Проверяй применимость к текущему ПК.'});
+      check(!dirty(store.skillFile(id))&&['clean','absent'].includes(status),'Проверьте ручные изменения навыка поддержки');
+      const values=old?parse(old.body):new Map();
+      if(old)check(revision(old).note===label&&revision(old).by===cfg.device&&old.sources.length===0&&
+        ['body','description','title'].every(k=>build(values)[k]===old[k]),'Сохранена ручная версия навыка поддержки');
+      for(const [k,v] of input)values.set(k,v);
+      check(values.size<=32,'Разделите решения поддержки на несколько тем');
+      const next=build(values);
+      parse(next.body);
+      if(next.body!==old?.body){store.save(evolve(next,cfg.device,label,old),old?digest(old):null);updated.push(id);}
+      ack(store.state,'support',input);
+    }
+  }catch(err){issues.push({reason:err.message});}
   for(const row of map.routes){
     const cwd=row.cwd;
     const rule=cfg.projects.find(p=>same(p.cwd,cwd));
@@ -86,8 +108,10 @@ function learn(store,map,{dirty=()=>false}={}){
     try{
       check(!row.ambiguous&&!rule.skills.some(s=>!row.skills.includes(s)),'Уточните привязку проекта');
       const file=contextFile(cwd);
-      if(!file||dirty(file))continue;
+      if(file&&dirty(file))continue;
       const incoming=readDecisions(cwd);
+      const auto=review&&!row.missing?.length?collect(store.state,cwd):new Map();
+      for(const [key,cols] of auto)if(![...incoming.values()].some(v=>v[0]===cols[0]))incoming.set(key,cols);
       if(!incoming.size)continue;
       const previous=store.current(id),old=previous.item;
       check(!dirty(store.skillFile(id))&&['clean','absent'].includes(previous.status),'Есть ручные правки навыка');
@@ -103,8 +127,10 @@ function learn(store,map,{dirty=()=>false}={}){
       for(const [k,v] of incoming)values.set(k,v);
       check(values.size<=32,'Разделите решения на несколько тем');
       const next=fields(id,cfg.device,cwd,values);
-      if(next.body===old?.body)continue;
+      if(auto.size)parse(next.body);
+      if(next.body===old?.body){ack(store.state,cwd,auto);continue;}
       store.save(evolve(next,cfg.device,label,old),old?digest(old):null);
+      ack(store.state,cwd,auto);
       updated.push(id);
     }catch(err){
       issues.push({cwd,id,reason:err.code?'Файл занят или недоступен':err.message});

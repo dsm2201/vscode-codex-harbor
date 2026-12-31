@@ -20,13 +20,17 @@ function controls(vscode,store,options){
     let catalog;
     try{catalog=directory.state(map);}
     catch{catalog={items:[],rows:[],busy:true,damaged:true};}
-    return {projects,auto,adopt,suggest,peers,interval,status:store.local('harbor-status'),checked,checking,updating,catalog};
+    return {projects,auto,adopt,suggest,peers,interval,review:cfg.review===true,status:store.local('harbor-status'),checked,checking,updating,catalog};
   }
   async function handle(msg,refresh){
     check(workspace.isTrusted,'Откройте доверенное окно');
     if(msg.type?.startsWith('catalog'))return directory.handle(msg,refresh);
     const cfg=settings(store);
-    if(msg.type==='adopt'){
+    if(msg.type==='review'){
+      if(!cfg.review&&!await window.showInformationMessage('Собирать проверенные решения по итогам задач?',{modal:true,
+        detail:'Включает локальный разбор итогов в проектах с «Решениями» и общих чатах Harbor. Краткие записи попадают в отдельные навыки. При автообмене эти записи будут видны подтверждённым участникам группы.'},'Включить'))return;
+      edit(store,c=>{c.review=cfg.review!==true;});
+    }else if(msg.type==='adopt'){
       if(!cfg.adopt&&!await window.showInformationMessage('Включить учёт локальных навыков?',{modal:true,
         detail:'Будут учтены пользовательские навыки в .agents/skills и .codex/skills вместе с agents/openai.yaml и поддерживаемыми текстовыми справками. Проверяйте содержимое. При синхронизации эти файлы и последующие правки получат другие ПК группы.'},'Включить'))return;
       edit(store,c=>{c.adopt=!cfg.adopt;});
