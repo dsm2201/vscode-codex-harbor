@@ -20,9 +20,7 @@ function date(iso){
   if(!iso)return 'Нет снимка';
   return new Date(iso).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'});
 }
-const messages={edited:'Локальный файл изменён. Сохраните версию перед обменом.',missing:'Файл отсутствует. Проверьте копию в истории.',invalid:'Ошибка чтения записи. Проверьте файл и его путь.',external:'Имя занято другим навыком.',fork:'Версии разошлись. Сравните изменения и сохраните итоговый текст на этом ПК.'};
-messages.resources='У однофайлового навыка появились дополнительные файлы. Обмен остановлен до проверки их состава.';
-function needs(r){return r.conflict||r.dirty||r.different.length||data.changes.some(c=>c.id===r.id);}
+function needs(r){return r.problem||r.conflict||r.dirty||r.different.length||data.changes.some(c=>c.id===r.id);}
 function renderMachines(){
   get('machines').replaceChildren();
   for(const m of data.machines){
@@ -46,10 +44,24 @@ function listDetails(holder,label,lines){
 }
 function feedback(){
   const target=get('feedback');target.replaceChildren();
-  const issues=data.automation?.status?.issues||[];
-  listDetails(target,'Навыки и решения требуют проверки · '+issues.length,issues.map(x=>(x.cwd||'$'+x.id)+' · '+x.reason));
+  const notices=data.notices||[];
+  if(notices.length){
+    const box=el('details');box.open=true;
+    box.append(el('summary','warn','Проверьте навыки · '+notices.length));
+    for(const {id,text} of notices){
+      const line=el('div','notice');
+      if(id&&data.items.some(x=>x.id===id)){
+        line.append(button('$'+id,()=>{
+          openSkill(id);
+          get('detail').scrollIntoView({block:'start'});
+        },'token'));
+      }else if(id)line.append(el('strong','','$'+id));
+      line.append(el('span','',text));
+      box.append(line);
+    }
+    target.append(box);
+  }
   listDetails(target,'К обмену · '+data.changes.length,data.changes.map(c=>c.device+' · $'+c.id+' · '+(c.from||'новый')+' → '+c.to));
-  listDetails(target,'Требуют проверки · '+data.conflicts.length,data.conflicts.map(c=>'$'+c.id+' · '+(messages[c.reason]||c.reason)));
   listDetails(target,'Ошибки связи и записи · '+data.failures.length,data.failures.map(f=>f.peer+' · '+f.error));
   const external=data.machines.find(m=>m.device===data.local)?.external||[];
   listDetails(target,'Локальные навыки вне SCS · '+external.length,external.map(id=>'$'+id+' · '+(data.automation?.adopt?'ожидает проверки':'подключите учёт в разделе «Автоматизация»')));
@@ -76,13 +88,13 @@ function detail(r){
   const when=el('div','bar');
   when.append(el('span','','Создан '+date(r.log[0].at)),el('span','','Изменён '+date(v.at)+' · '+v.by));
   block.append(when);
-  if(r.conflict||r.dirty){
-    const code=r.dirty||r.conflict;
-    block.append(el('p','warn',messages[code]||('Обмен приостановлен · '+code)));
-  }
+  if(r.problem)block.append(el('p','warn notice',r.problem));
   const ops=el('div','buttons');
   if(r.local)ops.append(action('Открыть SKILL.md','edit'));
-  if(r.dirty==='edited'&&r.conflict!=='fork')ops.append(action('Записать версию','save',{},'primary'));
+  if(r.dirty==='edited'){
+    ops.append(action('Сравнить с записью','diff',{device:data.local}));
+    if(r.conflict!=='fork')ops.append(action('Записать версию','save',{},'primary'));
+  }
   for(const m of data.machines.filter(m=>m.status==='checked'&&r.devices.includes(m.device)&&(!r.local||r.different.includes(m.device)))){
     ops.append(action((r.local?'Сравнить · ':'Открыть · ')+m.device,'diff',{device:m.device}));
   }
@@ -99,7 +111,7 @@ function detail(r){
     const suffix=m.status==='cached'||m.status==='failed'&&m.at?' · снимок':'';
     const warn=m.blocked?.[r.id]||r.different.includes(m.device);
     const pill=el('span','pill'+(warn?' warn':''),m.device+' · '+label+suffix);
-    pill.title=[m.computer,date(m.at),m.blocked?.[r.id]].filter(Boolean).join(' · ');
+    pill.title=[m.computer,date(m.at),m.blocked?.[r.id]&&r.problem].filter(Boolean).join(' · ');
     pills.append(pill);
   }
   block.append(pills);

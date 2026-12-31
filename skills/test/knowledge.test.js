@@ -200,6 +200,149 @@ function connect(devices,calls){
     return ssh(peer,req,async(_,source)=>execFileSync(process.execPath,['-'],{input:source,env:{...process.env,HOME:target.home,USERPROFILE:target.home},encoding:'utf8'}));
   };
 }
+test('one saved edit and the matching generated decisions recover together across three libraries',async t=>{
+  const a=fixture(t),b=fixture(t,'two'),c=fixture(t,'three'),id='harbor-notes-demo';
+  a.enable();b.enable(['one','three']);c.enable(['one','two']);
+  const opts={roots:[a.root],transport:connect({two:b,three:c},[]),force:true};
+  pin(a.store,a.cwd,{learn:true});
+  edit(a.store,c=>{c.adopt=true;});
+  a.add('demo');
+  fs.writeFileSync(a.file,decision);
+  assert.equal((await cycle(a.store,opts)).status.applied,4);
+  const old=a.store.current(id),main=a.store.current('demo');
+  const more=decision.split('\n')[1].replace('compare','new-rule');
+  fs.writeFileSync(a.file,decision+'\n'+more);
+  const raw=main.text.replace('\n\ndemo\n','\n\nПроверенный текст\n').replace(/\n/g,'\r\n');
+  fs.writeFileSync(a.store.skillFile('demo'),raw);
+  fs.writeFileSync(a.store.skillFile(id),old.text.replace('\n\n## Где искать','\n'+more+'\n\n## Где искать'));
+  const plan=await group(a.store,true,opts.transport).inspect();
+  assert.equal(plan.conflicts.length,2);
+  const result=await cycle(a.store,opts);
+  assert.deepEqual(result.status.issues,[]);
+  assert.deepEqual(result.status.conflicts,[]);
+  assert.deepEqual(result.status.updates,[id,'demo']);
+  assert.equal(result.status.applied,4);
+  assert.equal(a.store.current('demo').text,raw);
+  for(const prev of [main,old]){
+    const item=a.store.current(prev.item.id).item;
+    assert.deepEqual(revision(item).parents,[digest(prev.item)]);
+    assert.ok(fs.existsSync(path.join(a.store.state,'history',digest(prev.item)+'.json')));
+    for(const f of [a,b,c]){
+      const current=f.store.current(item.id);
+      assert.equal(current.status,'clean');
+      assert.deepEqual(current.item,item);
+    }
+  }
+  assert.equal((await cycle(a.store,opts)).status.applied,0);
+  assert.deepEqual(a.projects.selected(a.cwd).map(s=>s.name),['demo',id]);
+  fs.writeFileSync(a.file,decision+' уточнено');
+  assert.deepEqual(a.scan().local.updated,[id]);
+  assert.equal(parse(a.store.current(id).item.body).size,2);
+});
+test('automatic single-file registration respects opt-in, previews, dirty buffers and concurrent writes',t=>{
+  const f=fixture(t),id='demo',old=f.add(id),file=f.store.skillFile(id);
+  const {discover}=require('../lib/discovery');
+  const raw=f.store.current(id).text+'дополнение\n';
+  fs.writeFileSync(file,raw);
+  assert.deepEqual(f.scan().local.imported,[]);
+  assert.deepEqual(discover(f.store).pending.map(x=>x.id),[id]);
+  edit(f.store,c=>{c.adopt=true;});
+  assert.deepEqual(f.scan(p=>p===file).local.imported,[]);
+  const racing={...f.store,save(...args){
+    fs.appendFileSync(file,'ещё одна правка\n');
+    return f.store.save(...args);
+  }};
+  assert.equal(discover(racing,{apply:true}).issues.length,1);
+  assert.deepEqual(f.store.current(id).item,old);
+  assert.equal(f.store.current(id).text,raw+'ещё одна правка\n');
+  assert.deepEqual(f.scan().local.imported,[id]);
+  assert.deepEqual(f.scan().local.imported,[]);
+});
+test('unsafe and incomplete edits stay local and cannot redirect collection to a different skill',t=>{
+  const f=fixture(t),old=f.add('demo'),file=f.store.skillFile('demo'),raw=f.store.current('demo').text;
+  f.add('other');
+  pin(f.store,f.cwd,{learn:true});edit(f.store,c=>{c.adopt=true;});
+  fs.writeFileSync(f.file,decision);
+  fs.writeFileSync(path.join(f.cwd,'AGENTS.md'),'Use $other');
+  for(const text of [raw+'token=synthetic-value\n',raw.replace('name: demo','name: missing'),
+    raw.replace('"demo"','"synthetic-value'),raw+'unexpected trailing spaces   \n']){
+    fs.writeFileSync(file,text);
+    const {local,map}=f.scan();
+    assert.equal(local.imported.length+local.updated.length,0);
+    assert.ok(local.issues.every(x=>x.id==='demo'));
+    assert.ok(local.issues.length);
+    assert.deepEqual(map.routes[0].missing,['demo']);
+    assert.doesNotMatch(JSON.stringify(local.issues),/synthetic-value/);
+    assert.deepEqual(f.store.current('demo').item,old);
+    assert.equal(f.store.current('demo').text,text);
+  }
+  fs.writeFileSync(file,raw+'new\n');
+  fs.writeFileSync(path.join(path.dirname(file),'extra.txt'),'extra');
+  assert.deepEqual(f.scan().local.imported,[]);
+  assert.deepEqual(f.store.current('demo').item,old);
+});
+test('manually changed notes must match the complete verified output of the owning folder',t=>{
+  const f=fixture(t),id='harbor-notes-demo';
+  f.add('demo');pin(f.store,f.cwd,{learn:true});edit(f.store,c=>{c.adopt=true;});
+  fs.writeFileSync(f.file,decision);f.scan();
+  const {text,item}=f.store.current(id);
+  fs.writeFileSync(f.file,decision+' дополнено');
+  const raw=text.replace('двух веток','двух веток дополнено').replace('Записи из','Иные записи из');
+  fs.writeFileSync(f.store.skillFile(id),raw);
+  const {local}=f.scan();
+  assert.deepEqual(local.imported,[]);assert.deepEqual(local.updated,[]);
+  assert.match(local.issues[0].reason,/PROJECT_CONTEXT/);
+  assert.equal(f.store.current(id).text,raw);
+  assert.deepEqual(f.store.current(id).item,item);
+});
+test('one problem per skill, with the originating device and a useful next action',t=>{
+  const {problems,summary}=require('../lib/feedback');
+  const {view}=require('../lib/view');
+  const f=fixture(t);
+  f.add('demo');f.add('harbor-notes-demo');
+  const status={conflicts:[{id:'demo',reason:'two · edited'},{id:'harbor-notes-demo',reason:'two · edited'}]};
+  const info=view(f.store,status);
+  assert.equal(info.notices.length,2);
+  const message=summary(info.notices,[]);
+  assert.match(message,/\$demo.*two.*Синхронизировать/);
+  assert.match(info.items.find(x=>x.id==='harbor-notes-demo').problem,/two.*PROJECT_CONTEXT/);
+  assert.doesNotMatch(message,/edited|совпадают|SSH/);
+  const local={...status,issues:[{id:'demo',reason:'Проверьте формат SKILL.md'},
+    {id:'demo',reason:'Сбор решений приостановлен'}]};
+  const rows=problems(local,'two',{demo:'edited','harbor-notes-demo':'edited'});
+  assert.equal(rows.length,2);
+  assert.match(rows[0].text,/формат/);
+  assert.doesNotMatch(rows[0].text,/Синхронизировать/);
+  assert.deepEqual(problems(status,'two',{}),[]);
+  assert.match(summary([],[{peer:'second'}]),/second/);
+  assert.match(summary([],[]),/совпадают/);
+  const both=problems({conflicts:[{id:'demo',reason:'one · edited, two · missing'}]},'one',{});
+  assert.match(both[0].text,/two.*отсутствует/);
+  assert.doesNotMatch(both[0].text,/one|edited|missing/);
+  const pending={conflicts:[{id:'demo',reason:'one · unsaved'}]};
+  assert.deepEqual(problems(pending,'one',{}),[]);
+  assert.match(problems(pending,'one',{demo:'unsaved'})[0].text,/редакторе/);
+});
+test('a successful manual sync clears stale reports without overwriting newer checks or delaying automatic runs',t=>{
+  const {saveCheck,reportKey}=require('../lib/feedback');
+  const {store}=fixture(t),read=()=>store.local('harbor-status');
+  const initial={at:27,synced:40,conflicts:[{id:'demo',reason:'two · edited'}],issues:[{id:'demo',reason:'Review'}]};
+  store.writeLocal('harbor-status',initial);
+  const clean={conflicts:[],failures:[]};
+  assert.ok(saveCheck(store,initial,clean));
+  assert.deepEqual(read().issues,initial.issues);
+  const step=read();
+  assert.ok(saveCheck(store,step,clean,[]));
+  assert.deepEqual(read().issues,[]);
+  assert.deepEqual(read().conflicts,[]);
+  assert.equal(read().at,27);assert.equal(read().synced,40);
+  assert.notEqual(reportKey(step),reportKey(read()));
+  assert.equal(saveCheck(store,initial,{...clean,conflicts:initial.conflicts}),false);
+  const busy={...read(),lease:'another',expires:Date.now()+10000};
+  store.writeLocal('harbor-status',busy);
+  assert.equal(saveCheck(store,busy,clean,[]),false);
+  assert.deepEqual(read(),busy);
+});
 test('automatic mesh has reciprocal consent, excludes unrelated destinations and never overwrites forks',async t=>{
   const a=fixture(t),b=fixture(t,'two'),c=fixture(t,'three'),calls=[];
   const opts={roots:[a.root],transport:connect({two:b,three:c},calls)};

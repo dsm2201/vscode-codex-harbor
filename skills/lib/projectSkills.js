@@ -76,7 +76,7 @@ function projectIndex(store,roots=defaultRoots()){
       const declared=[text.match(/^\s*(?:Harbor skills|Навыки Harbor)\s*[:—]\s*([^\r\n]+)$/im)?.[1],
         header?.match(/^[ \t-]*(?:Навыки? проекта|Project skills?)\s*[:—]\s*([^\r\n]+)$/im)?.[1]].find(Boolean);
       if(declared){
-        const ids=[...declared.matchAll(/\$([a-z0-9-]+)\b/g)].map(m=>m[1]).filter(id=>id!=='project-continuity'&&installed.has(id));
+        const ids=[...declared.matchAll(/\$([a-z0-9-]+)\b/g)].map(m=>m[1]).filter(id=>id!=='project-continuity'&&(installed.has(id)||blocked[id]));
         if(ids.length)explicit.set(cwd.toLowerCase(),ids);
       }
       for(const id of installed){
@@ -100,7 +100,12 @@ function projectIndex(store,roots=defaultRoots()){
     const user=cfg.projects.find(p=>selection.same(p.cwd,cwd));
     const copy=path.basename(path.dirname(cwd)).toLowerCase()==='devsync';
     const single=candidates.get(key)?.id;
-    const base=user?.muted?[]:user?.skills.length?user.skills:explicit.get(key)||[single].filter(Boolean);
+    // A blocked project skill must not turn a secondary skill (or a new
+    // folder hash) into the owner of the project's decisions.
+    const held=!copy&&Object.keys(blocked).find(id=>!id.startsWith('harbor-notes-')&&
+      (slug(id)===slug(path.basename(cwd))||entries['harbor-notes-'+id]?.sources.some(s=>
+        s.device===device&&selection.same(cwd,s.path))));
+    const base=user?.muted?[]:user?.skills.length?user.skills:explicit.get(key)||[held||single].filter(Boolean);
     const skills=[...new Set(base.filter(id=>installed.has(id)&&id!=='project-continuity'))].slice(0,10);
     const id=skills[0];
     if(id)items.push({cwd,id});

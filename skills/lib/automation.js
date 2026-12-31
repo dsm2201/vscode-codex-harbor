@@ -26,7 +26,7 @@ function group(store,automatic=false,transport=mesh.ssh,dirty=()=>false){
   };
   const limited={...store,config,snapshot(){
     const snap=store.snapshot();
-    for(const [id,item] of Object.entries(snap.entries))if(unsaved(id,item))snap.blocked[id]='edited';
+    for(const [id,item] of Object.entries(snap.entries))if(unsaved(id,item))snap.blocked[id]='unsaved';
     return snap;
   },apply(changes){
     unchanged();

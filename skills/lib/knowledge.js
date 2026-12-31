@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
-const {digest,evolve,detectSecret,revision,check}=require('./store');
+const {digest,evolve,detectSecret,revision,check,render}=require('./store');
 const {safeFile,same,nameOk}=require('../../lib/skillRoutes');
 const {settings}=require('./preferences');
 
@@ -104,6 +104,11 @@ function learn(store,map,{dirty=()=>false}={}){
     const cwd=row.cwd;
     const rule=cfg.projects.find(p=>same(p.cwd,cwd));
     if(!row.learn||!rule?.learn||rule.muted||row.copy||/(^|[\\/])devsync([\\/]|$)/i.test(cwd))continue;
+    const blocked=row.missing?.find(id=>map.blocked?.includes(id));
+    if(blocked){
+      issues.push({cwd,id:blocked,reason:'Сбор решений приостановлен до проверки навыка проекта'});
+      continue;
+    }
     const id=notesId(row);
     try{
       check(!row.ambiguous&&!rule.skills.some(s=>!row.skills.includes(s)),'Уточните привязку проекта');
@@ -114,7 +119,9 @@ function learn(store,map,{dirty=()=>false}={}){
       for(const [key,cols] of auto)if(![...incoming.values()].some(v=>v[0]===cols[0]))incoming.set(key,cols);
       if(!incoming.size)continue;
       const previous=store.current(id),old=previous.item;
-      check(!dirty(store.skillFile(id))&&['clean','absent'].includes(previous.status),'Есть ручные правки навыка');
+      const edited=previous.status==='edited';
+      check(!dirty(store.skillFile(id)),'Сохраните открытый файл решений в редакторе');
+      check(edited?cfg.adopt&&!old.files:['clean','absent'].includes(previous.status),'Проверьте ручные правки навыка решений');
       let values=new Map();
       if(old){
         check(revision(old).note===label&&revision(old).by===cfg.device&&old.sources.length===1&&
@@ -128,6 +135,16 @@ function learn(store,map,{dirty=()=>false}={}){
       check(values.size<=32,'Разделите решения на несколько тем');
       const next=fields(id,cfg.device,cwd,values);
       if(auto.size)parse(next.body);
+      if(edited){
+        // An external writer may already have produced our exact output.
+        // Author, source, prior template and every byte must agree.
+        check(next.body!==old.body&&render(next)===previous.text.replace(/\r\n/g,'\n'),
+          'Правки в SKILL.md отличаются от решений в PROJECT_CONTEXT.md. Сравните оба файла');
+        store.save(evolve(next,cfg.device,label,old),digest(old),digest(previous.text),true);
+        ack(store.state,cwd,auto);
+        updated.push(id);
+        continue;
+      }
       if(next.body===old?.body){ack(store.state,cwd,auto);continue;}
       store.save(evolve(next,cfg.device,label,old),old?digest(old):null);
       ack(store.state,cwd,auto);

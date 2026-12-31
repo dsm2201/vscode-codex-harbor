@@ -20,6 +20,10 @@ if(skills){
     const store=require("../skills/lib/store").createStore(root);
     store.configure("example",[]);
     require("../skills/lib/preferences").edit(store,c=>{c.adopt=true;});
+    const {evolve}=require("../skills/lib/store");
+    store.save(evolve({id:"old-format",title:"Old format",description:"Test",body:"Original",sources:[]},"example","Initial"),null);
+    fs.appendFileSync(store.skillFile("old-format"),"New text\n");
+    store.writeLocal("harbor-status",{conflicts:[{id:"old-format",reason:"other · edited"}],failures:[],issues:[]});
     if(catalog){
         const demo=path.join(root,"it","Demo");
         fs.mkdirSync(demo,{recursive:true});
@@ -58,13 +62,18 @@ function fixture({root,report,done,workspace,skills,catalog}){
                     await waitFor(()=>read(path.join(state,"harbor-status.json"))?.at,"startup",85);
                     const initial=read(record("sample"));
                     if(initial?.files.length!==2||initial.log.length!==1)throw Error("Missing packaged skill");
+                    const legacy=path.join(state,"records","old-format.json");
+                    const status=read(path.join(state,"harbor-status.json"));
+                    if(read(legacy)?.log.length!==2||!read(legacy).body.includes("New text")||
+                        status.issues.length||status.conflicts.length)throw Error("Single-file recovery failed");
+                    fs.appendFileSync(path.join(root,".agents","skills","old-format","SKILL.md"),"Saved again\n");
                     const second=path.join(root,".codex","skills","second");
                     fs.mkdirSync(second);
                     const text="---\nname: second\ndescription: Second\n---\n# Second\n";
                     fs.writeFileSync(path.join(second,"SKILL.md"),text);
                     const agent=path.join(root,".agents","skills","sample","agents","openai.yaml");
                     fs.appendFileSync(agent,"policy:\n  allow_implicit_invocation: false\n");
-                    await waitFor(()=>read(record("second"))&&read(record("sample"))?.log.length===2,"file events",45);
+                    await waitFor(()=>read(record("second"))&&read(record("sample"))?.log.length===2&&read(legacy)?.log.length===3,"file events",45);
                     if(read(record("sample")).files[1].text!==fs.readFileSync(agent,"utf8")||
                         read(record("second")).files[0].text!==text||fs.existsSync(path.join(root,".agents","skills","second")))
                         throw Error("Skill file or location changed");
@@ -122,7 +131,26 @@ async function wait(i){
     if(chats&&i===3&&(!r.value.includes("DemoProfile")||!r.value.includes("71%")||/Колонки|Фокус/.test(r.value)))
         throw Error("Unexpected remote status bar: "+r.value);
     console.log("section",i,i===0||chats&&i===2?r.value:"ok");
-    if(skills&&i===6)console.log("Skill startup, new folder in second root and policy file update ok");
+    if(skills&&i===6){
+        const store=require("../skills/lib/store").createStore(root);
+        const status=store.local("harbor-status");
+        const expectWarning=async expected=>{
+            for(let attempt=0;attempt<30;attempt++){
+                const {result}=await send("Runtime.evaluate",{expression:
+                    'Array.from(document.querySelectorAll(".part.statusbar [aria-label]"),n=>n.getAttribute("aria-label")).find(t=>t.includes("навыков")&&t.includes("DevSync"))',
+                    returnByValue:true});
+                if(result.value&&result.value.includes("other")===expected&&!result.value.includes("edited"))return;
+                await sleep(200);
+            }
+            throw Error("Status bar missed the other window's report, expected warning "+expected);
+        };
+        const issue={...status,checked:Date.now(),conflicts:[{id:"old-format",reason:"other · edited"}]};
+        store.writeLocal("harbor-status",issue,status);
+        await expectWarning(true);
+        store.writeLocal("harbor-status",status,issue);
+        await expectWarning(false);
+        console.log("Skill startup, legacy edit recovery, live status across windows, second root and policy update ok");
+    }
     if(catalog&&i===6)console.log("Public catalog in isolated VS Code",fs.readFileSync(report+"catalog","utf8"),"skills, no installs");
     const {data}=await send("Page.captureScreenshot",{format:"png"});
     fs.writeFileSync(path.join(root,i+".png"),Buffer.from(data,"base64"));

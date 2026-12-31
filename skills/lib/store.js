@@ -136,6 +136,17 @@ function createStore(home = os.homedir()) {
     if(dir)packages.location(dir,true);
     return dir;
   }
+  // The generated index is machine-local. Never adopt a partial skill when
+  // someone has added a policy, assets, a second copy, or other files.
+  function singleFile(id){
+    const dir=sourceDir(id);
+    if(!dir||dir!==path.dirname(skillFile(id)))return false;
+    const extras=fs.readdirSync(dir).filter(n=>n!=='SKILL.md');
+    if(!extras.length)return true;
+    const refs=path.join(dir,'references');
+    return id==='share-codex-skills'&&extras.length===1&&extras[0]==='references'&&
+      regular(refs,true)&&fs.readdirSync(refs).every(n=>n==='catalog.md'&&regular(path.join(refs,n)));
+  }
   function paths() {
     regular(state,true); regular(records,true); regular(nativeRecords,true); regular(agents,true); regular(root,true);
   }
@@ -252,7 +263,7 @@ function createStore(home = os.homedir()) {
       return item;
     }finally{fs.closeSync(fd);fs.unlinkSync(lock);}
   }
-  function save(item, expected, localEdit = null) {
+  function save(item, expected, localEdit = null, recordOnly = false) {
     validate(item);
     const id = item.id;
     paths();
@@ -263,6 +274,8 @@ function createStore(home = os.homedir()) {
       const now=current(id);
       check((now.item ? digest(now.item) : null)===expected,'Изменилось после проверки: '+id);
       check(!now.item||!!item.files===!!now.item.files,'Формат изменён. Сравните вручную');
+      if(recordOnly)check(!item.files&&now.status==='edited'&&localEdit&&singleFile(id),
+        'Изменился состав папки. Проверьте навык ещё раз');
       if(item.files){
         const dir=sourceDir(id);
         if(now.item){
@@ -286,6 +299,13 @@ function createStore(home = os.homedir()) {
       const file=skillFile(id);
       check(read(file)===now.text,'Навык изменён одновременно: '+id);
       const next = render(item);
+      if(recordOnly){
+        // Keep the author's exact bytes, including CRLF. A later edit must
+        // still be detectable and must never be replaced by our preview.
+        check(!now.text.includes('\ufffd')&&next===now.text.replace(/\r\n/g,'\n'),'Проверьте формат SKILL.md');
+        atomic(recordFile(id),JSON.stringify(item,null,2)+'\n');
+        return item;
+      }
       atomic(file,next);
       try { atomic(recordFile(id),JSON.stringify(item,null,2)+'\n'); }
       catch(err) {
@@ -349,7 +369,7 @@ function createStore(home = os.homedir()) {
       if(read(file)!==body)atomic(file,body);
     }finally{fs.closeSync(fd);fs.unlinkSync(lock);}
   }
-  return {state,root,fallback,configFile,skillFile,sourceDir,config,configure,snapshot,current,save,index,apply,capture,register,cache,remember,local,writeLocal};
+  return {state,root,fallback,configFile,skillFile,sourceDir,singleFile,config,configure,snapshot,current,save,index,apply,capture,register,cache,remember,local,writeLocal};
 }
 
 module.exports={check,alias,slug,digest,clean,validate,revision,ancestor,parseEdit,render,evolve,createStore,detectSecret,packages};

@@ -69,6 +69,8 @@ Enable learning for trusted working folders only. Save verified decisions under 
 
 For scheduled exchange, select the same trusted group on every PC. Each participant receives the full managed library, including sources and version history. With a trusted VS Code window open the default interval is 15 minutes. Diverging revisions and unmanaged skills require review. Local bindings stay on each computer.
 
+With local discovery enabled, Harbor also records edits to older single-file skills. Save SKILL.md and run Sync on the PC where you edited it. The SSH check only previews changes. For a blocked skill, select its name above the library and compare the file with the recorded version on that PC. With learning and discovery enabled, an edited decisions file must match the complete output of its original project. Keep manual additions safe and update the decisions section of PROJECT_CONTEXT.md.
+
 DevSync shows Git working copies with AGENTS.md and HANDOFF.md. Compare GitHub repositories across the group by commit and local change count. A clean main branch can be updated by reviewing and confirming a fast-forward. Skill exchange never performs a Git update.
 
 Projects shows how many saved decisions are reflected in the skill and which folders need review. The automation panel summarizes folder status. Harbor 2.6.2 keeps the new routing index in `project-routes.json` alongside the compatibility index. Reload all windows after active tasks finish. Use manual sync in an updated window after reviewing group membership. Older 2.5.x windows may still use the full address book.

@@ -9,6 +9,7 @@ const prefs=require('./lib/preferences');
 const {projectIndex,publish}=require('./lib/projectSkills');
 const {same}=require('../lib/skillRoutes');
 const {view}=require('./lib/view');
+const {problems,summary,reportKey,saveCheck}=require('./lib/feedback');
 const {window,workspace,commands,Uri}=vscode;
 
 function html(web,root) {
@@ -25,6 +26,7 @@ function activate(context) {
   const keep=(...objects)=>context.subscriptions.push(...objects);
   const virtual=new Map();
   let panel, recent, data, busy=false, activeId, disposed=false;
+  let observed;
   const dirty=file=>workspace.textDocuments.some(d=>d.isDirty&&same(d.uri.fsPath,file));
   let showCatalog=false;
   const control=require('./lib/control').controls(vscode,store,{
@@ -42,11 +44,18 @@ function activate(context) {
   });
   function report(map){
     const cfg=prefs.settings(store),last=store.local('harbor-status');
-    const attention=(recent?.conflicts||last?.conflicts||[]).length+(last?.issues?.length||0)+
-      (recent?.failures||last?.failures||[]).length;
+    const key=reportKey(last);
+    if(observed!==key)recent=undefined;
+    observed=key;
+    const status={...last,...recent};
+    const blocked=map.blocked.length||status.conflicts?.some(c=>c.reason.includes('unsaved'))?
+      group(store,false,undefined,dirty).store.snapshot().blocked:{};
+    const notices=problems(status,cfg.device,blocked),failures=status.failures||[];
+    const attention=notices.length+failures.length;
     const label=map.installed.length+' навыков · '+map.routes.filter(r=>r.copy).length+' DevSync · '+
-      (cfg.auto?'обмен каждые '+cfg.interval+' мин':'ручной обмен')+(attention?' · проверить '+attention:'');
+      (cfg.auto?'обмен каждые '+cfg.interval+' мин':'ручной обмен')+(attention?'\n'+summary(notices,failures):'');
     context.harbor.skillsStatus?.(label,attention);
+    return {status,notices,failures};
   }
   function updateProjects(){
     try{
@@ -62,16 +71,16 @@ function activate(context) {
   function refresh(id) {
     const map=projectIndex(store);
     publish(store,undefined,map);
-    report(map);
-    if(!panel)return;
+    const feedback=report(map);
+    if(!panel)return feedback;
     const automation=control.state(map);
-    const previous=automation.status;
-    data=view(group(store,false,undefined,dirty).store,recent||{conflicts:previous?.conflicts,failures:previous?.failures});
+    data=view(group(store,false,undefined,dirty).store,feedback.status);
     data.automation=automation;
     if(panel){
       panel.webview.postMessage({type:'state',data,select:id,catalog:showCatalog});
       showCatalog=false;
     }
+    return feedback;
   }
   async function tick(force=false){
     if(busy||disposed||!workspace.isTrusted)return;
@@ -80,14 +89,18 @@ function activate(context) {
       const cfg=prefs.settings(store);
       if(!force&&!cfg.auto&&!cfg.adopt&&!cfg.review&&!cfg.projects.some(p=>p.learn))return;
       const result=await cycle(store,{force,dirty});
-      if(!result||disposed)return;
+      if(disposed)return;
+      if(!result){
+        if(reportKey(store.local('harbor-status'))!==observed)refresh();
+        return;
+      }
       recent=result.recent;
-      refresh();
+      observed=reportKey(result.status);
+      const {notices,failures}=refresh();
       const s=result.status;
-      if(result.notify)void window.showWarningMessage('Harbor · требуют проверки навыки или решения ('+
-        (s.conflicts.length+s.issues.length)+')','Открыть навыки').then(v=>{if(v&&!disposed)open();});
-      else if(force)window.showInformationMessage('Harbor · новых версий '+s.updates.length+' · записей при обмене '+s.applied+
-        ' · конфликтов '+s.conflicts.length+' · ошибок '+(s.failures.length+s.issues.length));
+      if((result.notify||force)&&(notices.length||failures.length))void window.showWarningMessage('Harbor · '+
+        summary(notices,failures),'Открыть навыки').then(v=>{if(v&&!disposed)open(notices[0]?.id);});
+      else if(force)window.showInformationMessage('Harbor · новых версий '+s.updates.length+' · записей при обмене '+s.applied);
     }finally{busy=false;}
   }
   function guard(fn) {
@@ -151,13 +164,14 @@ function activate(context) {
     return uri;
   }
   async function compare(id,peer){
-    const remote=recent?.snapshots.find(s=>s.device===peer)?.entries[id];
+    const local=store.current(id);
+    const own=peer===store.config().device;
+    const remote=own?local.item:recent?.snapshots.find(s=>s.device===peer)?.entries[id];
     check(remote,'Сначала проверьте связь с выбранным компьютером');
     const left=uriFor(peer,remote);
-    const local=store.current(id);
     if(local.text===null)return window.showTextDocument(left);
     const right=local.files?uriFor(store.config().device,{...local.item,files:local.files}):Uri.file(store.skillFile(id));
-    return commands.executeCommand('vscode.diff',left,right,peer+' ↔ '+store.config().device+' · '+id);
+    return commands.executeCommand('vscode.diff',left,right,(own?'Версия '+revision(remote).version+' ↔ файл':peer+' ↔ '+store.config().device)+' · '+id);
   }
   async function settings(){
     check(!busy,'Дождитесь окончания синхронизации');
@@ -220,33 +234,54 @@ function activate(context) {
     const latest=store.current(id);
     check(!changed()&&local.text===latest.text&&digest(local.files||[])===digest(latest.files||[])&&
       digest(local.item)===digest(latest.item),'Файлы изменились в процессе. Проверьте их заново');
-    store.capture(id,note,version,others);store.index();recent=undefined;refresh(id);
+    store.capture(id,note,version,others);store.index();recent=undefined;refresh(id);localRefresh();
   }
   async function scan(write){
     if(busy)return;
+    check(workspace.isTrusted,'Откройте доверенное окно');
     if(!store.config().peers.length){await settings();if(!store.config().peers.length)return;}
     const conn=group(store,false,undefined,dirty);
     busy=true;
     try{
       open();
       await window.withProgress({location:vscode.ProgressLocation.Notification,title:'Harbor · Навыки'},async progress=>{
+        const prior=store.local('harbor-status');
+        const local=write?scanLocal(store,undefined,dirty).local:undefined;
         progress.report({message:'Проверяю устройства по SSH…'});
         const p=await conn.inspect();
-        recent=p; refresh();
-        if(!write)return;
+        const show=(before,inspection)=>{
+          if(!saveCheck(store,before,inspection,local?.issues)){
+            recent=undefined;
+            refresh();
+            window.showInformationMessage('Harbor · проверка обновилась в другом окне. Сверьте результат в «Навыках».');
+            return;
+          }
+          recent=inspection;
+          observed=reportKey(store.local('harbor-status'));
+          return refresh();
+        };
+        const preview=show(prior,p);
+        if(!write||!preview)return;
+        const {notices,failures}=preview;
         if(!p.rows.length){
-          const msg=p.conflicts.length||p.failures.length?'Нет доступных изменений для обмена. Проверьте статусы устройств и конфликты.':'Версии на всех компьютерах совпадают.';
-          window.showInformationMessage(msg);
+          const msg=summary(notices,failures);
+          if(notices.length||failures.length)window.showWarningMessage(msg);
+          else window.showInformationMessage(msg);
           return;
         }
+        const checked=store.local('harbor-status');
         const groups=[...p.updates].filter(([,v])=>v.length).map(([name,v])=>name+' · '+v.length+' ('+v.slice(0,5).map(c=>c.item.id).join(', ')+(v.length>5?'…':'')+')');
         const detail=['Передаются тексты навыков, пути, история версий и имена навыков. На новом устройстве сохраняется список псевдонимов группы. Проверьте изменения и всех адресатов.',...groups,
           ...p.failures.map(f=>f.peer+' · '+f.error),'Конфликтов пропущено — '+p.conflicts.length].join('\n');
         const ok=await window.showInformationMessage('Записать изменения на указанные компьютеры?',{modal:true,detail},'Синхронизировать');
         if(!ok)return;
         progress.report({message:'Проверяю и записываю версии…'});
-        recent=await conn.commit(p);refresh();
-        window.showInformationMessage('Обновлено записей — '+recent.applied.length+'. Ошибок — '+recent.failures.length+'. Конфликтов — '+recent.conflicts.length+'.');
+        const result=await conn.commit(p);
+        const next=show(checked,result);
+        if(!next)return;
+        const message='Обновлено записей — '+result.applied.length+'.';
+        if(next.notices.length||next.failures.length)window.showWarningMessage(message+' '+summary(next.notices,next.failures));
+        else window.showInformationMessage(message);
       });
     }finally{busy=false;}
   }
@@ -265,7 +300,7 @@ function activate(context) {
         const previous=store.local('harbor-status');
         if(!previous?.lease&&digest(previous?.issues||[])!==digest(local.issues)){
           store.writeLocal('harbor-status',{...previous,issues:local.issues},previous);
-          if(local.issues.length)void window.showWarningMessage('Harbor · проверьте предупреждения в «Навыках»');
+          if(local.issues.length)void window.showWarningMessage('Harbor · '+summary(problems({issues:local.issues},store.config().device),[]));
         }
         refresh();
       }
@@ -280,6 +315,11 @@ function activate(context) {
     })||path.basename(file)==='PROJECT_CONTEXT.md')localRefresh();
   })));
   if(workspace.createFileSystemWatcher&&vscode.RelativePattern){
+    const status=workspace.createFileSystemWatcher(new vscode.RelativePattern(store.state,'harbor-status.json'));
+    const changed=guard(()=>{
+      if(!busy&&!disposed&&reportKey(store.local('harbor-status'))!==observed)refresh();
+    });
+    keep(status,status.onDidCreate(changed),status.onDidChange(changed));
     const receipts=workspace.createFileSystemWatcher(new vscode.RelativePattern(store.state,'verified-v1/*/*.json'));
     keep(receipts,receipts.onDidCreate(localRefresh),receipts.onDidChange(localRefresh));
     for(const root of [store.root,store.fallback]){

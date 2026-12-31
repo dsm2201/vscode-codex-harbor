@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
-const {packages,slug,digest,check,evolve}=require('./store');
+const {packages,slug,digest,check,evolve,parseEdit,render}=require('./store');
 const {settings}=require('./preferences');
 const {projectIndex}=require('./projectSkills');
 
@@ -36,16 +36,23 @@ function discover(store,{apply=false,dirty=()=>false,roots,map}={}){
       const dir=store.sourceDir(id);
       check(dir,'Нет каталога навыка');
       if(prior&&!prior.files){
-        // Keep legacy single-file skills single-file. Surface additional data
-        // instead of silently publishing files next to their SKILL.md.
-        const extras=fs.readdirSync(dir).filter(n=>n!=='SKILL.md');
-        if(extras.length){
-          const catalog=path.join(dir,'references');
-          if(id==='share-codex-skills'&&extras.length===1&&extras[0]==='references'){
-            packages.location(catalog,true);
-            if(fs.readdirSync(catalog).every(n=>n==='catalog.md'))continue;
-          }
-          issue(id,'Дополнительные файлы прежнего навыка требуют проверки перед обменом');
+        check(store.singleFile(id),'Проверьте дополнительные файлы однофайлового навыка перед обменом');
+        check(snap.blocked[id]!=='missing','Нет SKILL.md. Проверьте копию в истории');
+        // Only learn() can verify a generated file against its owning project.
+        if(snap.blocked[id]!=='edited'||id.startsWith('harbor-notes-'))continue;
+        const file=store.skillFile(id),{item,status,text}=store.current(id);
+        check(!dirty(file),'Сохраните изменения SKILL.md в редакторе');
+        check(status==='edited'&&digest(item)===digest(prior),'Версия изменилась во время проверки');
+        const fields=parseEdit(prior,text);
+        check(fields.sources.length>=prior.sources.length,'Проверьте удалённые пути и запишите версию вручную');
+        const next=evolve(fields,cfg.device,'Обновлён локальный SKILL.md',prior);
+        check(!text.includes('\ufffd')&&render(next)===text.replace(/\r\n/g,'\n'),
+          'Проверьте формат SKILL.md. Автоматическая запись изменила бы текст');
+        const hash=digest(text);
+        if(!apply)pending.push({id,hash,files:['SKILL.md'],change:true});
+        else{
+          store.save(next,digest(prior),hash,true);
+          updated.push(id);
         }
         continue;
       }
@@ -70,7 +77,8 @@ function discover(store,{apply=false,dirty=()=>false,roots,map}={}){
       store.register(id,{hash,sources,expected:prior?digest(prior):null});
       updated.push(id);
     }catch(e){
-      issue(id,e.code?'Папка занята или недоступна':e.message.slice(0,160));
+      issue(id,e instanceof SyntaxError?'Проверьте кавычки и формат описания в SKILL.md':
+        e.code?'Папка занята или недоступна':e.message.slice(0,160));
     }
   }
   if(updated.length)store.index();
