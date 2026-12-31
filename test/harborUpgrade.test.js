@@ -200,6 +200,10 @@ test("wrong standby account keeps the old owner, profile, and both sockets with 
     fs.writeFileSync(path.join(dir,"wrong"),"1");stamp("3.2.0");
     await until(()=>log().includes('"state":"failed"'),"standby rejected");
     const b=await client();
+    // Let several ticks of the accelerated upgrade monitor elapse. A proxy
+    // requesting the same version must preserve the owner's cooldown.
+    await new Promise(resolve=>setTimeout(resolve,480));
+    assert.equal(log().split('"state":"failed"').length-1,1);
     for(const ask of [a,b]){
         const info=(await ask("handoff/runtime")).result;
         assert.equal(info.harbor,"3.1.0");assert.equal(info.upgrade.state,"failed");
