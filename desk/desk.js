@@ -67,6 +67,9 @@ class Chat {
     this.changedAt=0
     this.touched=Date.now()
     this.closedTurns=new Set()
+    this.queueClients=new Map()
+    this.answer=null
+    this.lastReply=null
     this.epoch=0
   }
   signal(){
@@ -80,6 +83,7 @@ class Chat {
     this.owned=false
     this.subscribed=undefined
     this.snapshot=null
+    this.answer=null
     this.activity=''
     this.turnId=null
     this.pending.clear()
@@ -97,7 +101,7 @@ class Chat {
     const visible=squash(items.values())
     return {rev:this.rev,meta:this.meta,online:this.bridge.connected,owned:this.owned,turnId:this.turnId,
       warning:this.warning,queued:this.queued,activity:this.activity||'',older:this.older||null,
-      messages:visible.slice(-240),pending:Array.from(this.pending.values(),p=>p.meta),
+      messages:visible.slice(-240),lastReply:this.lastReply,pending:Array.from(this.pending.values(),p=>p.meta),
       seenAt:this.lastRead,changedAt:this.changedAt,observed:this.observed||false}
   }
   async wait(since,signal,compact=false){
@@ -252,8 +256,14 @@ class Chat {
     try{
       ensure()
       if(p.action==='queue'){
-        const result=await b.call('thread/queue/add',params)
-        if(!result.queuedSubmission?.id)bad('Проверьте очередь Codex перед повтором.')
+        // A queued message has no turn id yet. Track only Desk receipts, not
+        // message text or other clients' identifiers. Events may precede the ACK.
+        this.queueClients.set(p.nonce,null)
+        if(this.queueClients.size>64)this.queueClients.delete(this.queueClients.keys().next().value)
+        try{
+          const result=await b.call('thread/queue/add',params)
+          if(!result.queuedSubmission?.id)bad('Проверьте очередь Codex перед повтором.')
+        }catch(error){this.queueClients.delete(p.nonce);throw error}
         await this.readQueue().catch(()=>{this.queued++})
         return {queued:true}
       }
@@ -261,6 +271,7 @@ class Chat {
         if(!this.turnId||!this.owned||p.expectedTurnId!==this.turnId)bad('Ответ уже сменился. Проверьте чат перед отправкой.')
         const result=await b.call('turn/steer',{...params,expectedTurnId:this.turnId})
         if(result.turnId!==p.expectedTurnId)bad('Проверьте, как Codex принял уточнение.')
+        return {accepted:true,turnId:result.turnId}
       }else{
         if(this.turnId||p.expectedTurnId)bad('Codex уже работает. Используйте уточнение или очередь.')
         await this.attach()
@@ -269,8 +280,8 @@ class Chat {
         const result=await b.call('turn/start',this.host.spec.durable?params:{...params,approvalPolicy:'on-request'},65000)
         if(!result.turn?.id)bad('Проверьте состояние чата перед повтором.')
         if(!this.closedTurns.has(result.turn.id))this.begin(result.turn.id)
+        return {accepted:true,turnId:result.turn.id}
       }
-      return {accepted:true}
     }finally{
       this.sending=false
       this.scheduleRelease()
@@ -334,11 +345,24 @@ class Chat {
     }else if(method==='turn/started'&&p.turn?.id&&(this.owned||this.sending||this.host.spec.durable))this.begin(p.turn.id)
     else if(method==='turn/completed'&&p.turn?.id){
       const t=p.turn
-      const active=this.turnId===t.id&&!this.closedTurns.has(t.id)
+      const fresh=!this.closedTurns.has(t.id)
+      const active=this.turnId===t.id&&fresh
       if(this.closedTurns.size>=256)this.closedTurns.delete(this.closedTurns.values().next().value)
       this.closedTurns.add(t.id)
       if(this.turnId&&this.turnId!==t.id)return true
-      for(const item of t.items||[])this.put(item,t.id)
+      for(const item of t.items||[])this.put(item,t.id,true)
+      // Only a live, successful completion can publish a reply. Reading history,
+      // starting the next turn or polling between streamed fragments cannot.
+      const receipts=[]
+      for(const [client,turn] of this.queueClients)if(turn===t.id){
+        receipts.push(client)
+        this.queueClients.delete(client)
+      }
+      if(fresh&&t.status==='completed'&&!t.error&&this.answer?.turnId===t.id){
+        this.lastReply=this.answer
+        if(receipts.length)this.lastReply.receipts=receipts
+      }
+      this.answer=null
       this.turnId=null
       this.activity=t.status==='completed'?'Готово':t.status==='failed'?'Ошибка':'Остановлено'
       if(active&&['completed','failed'].includes(t.status))this.host.notify?.(this.id,t.status==='failed'?'failed':'done')
@@ -359,7 +383,7 @@ class Chat {
       }
       this.signal()
     }else if((method==='item/started'||method==='item/completed')&&p.item){
-      this.put(p.item,p.turnId)
+      this.put(p.item,p.turnId,method==='item/completed')
     }else if(method==='error'&&!p.willRetry){
       this.warning=rpcError(p.error).message
       this.signal()
@@ -368,9 +392,15 @@ class Chat {
     }
     return true
   }
-  put(item,turnId){
+  put(item,turnId,complete=false){
+    if(item.type==='userMessage'&&this.queueClients.has(item.clientId))this.queueClients.set(item.clientId,turnId)
     const next=displayItem(item,turnId,this.stream.length)
     if(!next||(!next.text&&next.role!=='assistant'))return
+    // Older providers omit phase. For those, require a completed message.
+    if(item.type==='agentMessage'&&!item.delivery&&
+        (item.phase==='final_answer'||(!item.phase&&complete&&item.text))){
+      this.answer={turnId,key:next.key}
+    }
     const i=this.stream.findIndex(o=>o.key===next.key)
     if(i===-1){
       const saved=!next.text&&this.stored.find(o=>o.key===next.key&&o.role===next.role)

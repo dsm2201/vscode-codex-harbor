@@ -1,6 +1,7 @@
 'use strict'
 ;(()=>{
-let install,registration,speaking,listening,push=false,micConsent=false
+let install,registration,speech,listening,push=false,micConsent=false
+const speaker='M3 9h4l5-4v14l-5-4H3z M16 8a6 6 0 0 1 0 8 M19 5a10 10 0 0 1 0 14'
 const node=(tag,cls,text)=>{
   const n=document.createElement(tag)
   n.className=cls||''
@@ -21,7 +22,30 @@ const glyph=(d,title,action)=>{
   return b
 }
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();install=e})
-function start(device,focus,openEvent){
+function start(device,focus,openEvent,{get,save,toast,preferences}){
+  const key='autoSpeech.'+(device||'guest')
+  const quick=glyph(speaker,'Автоозвучка',()=>speech.playing?speech.stop():preferences())
+  quick.id='audio-control'
+  function update(mode,playing){
+    quick.hidden=mode==='off'&&!playing
+    quick.title=playing?'Остановить озвучку':'Автоозвучка · '+window.harborSpeech.modes[mode]
+    quick.setAttribute('aria-label',quick.title)
+    quick.setAttribute('aria-pressed',String(playing))
+    quick.querySelector('path').setAttribute('d',playing?'M6 6h12v12H6z':speaker)
+  }
+  const notify=message=>{
+    const hint=document.querySelector('dialog[open] #speech-note')
+    if(hint)hint.textContent=message
+    else toast(message)
+  }
+  speech=window.harborSpeech.create({initial:get(key,'off'),save:value=>save(key,value),update,
+    recording:()=>!!listening,notify})
+  if(speech.available){
+    update(speech.mode,false)
+    document.querySelector('#settings').after(quick)
+  }
+  document.querySelector('#handoff-desk').addEventListener('hd-active',silence)
+  addEventListener('pagehide',silence)
   if(!device||!navigator.serviceWorker)return
   registration=navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'})
     .then(()=>navigator.serviceWorker.ready).catch(()=>null)
@@ -35,38 +59,55 @@ async function disconnect(){
   try{await (await (await registration)?.pushManager?.getSubscription())?.unsubscribe()}catch{}
 }
 function silence(){
-  if(speaking){
-    speaking.removeAttribute('aria-pressed')
-    speaking=null
-    window.speechSynthesis?.cancel()
-  }
+  speech?.stop()
   listening?.cancel()
 }
 function reader(who,text){
-  if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return
-  const b=glyph('M3 9h4l5-4v14l-5-4H3z M16 8a6 6 0 0 1 0 8 M19 5a10 10 0 0 1 0 14','Прослушать ответ',()=>{
-    const stop=speaking===b
-    silence()
-    if(stop)return
-    const plain=text.replace(/\x60{3}[\s\S]*?\x60{3}/g,' Блок кода. ').replace(/[*#\x60]/g,'').trim()
-    const parts=plain.match(/.{1,190}(?:\s+|$)|.{1,190}/gs)||[]
-    const voices=speechSynthesis.getVoices()
-    const voice=voices.find(v=>v.localService&&/^ru/i.test(v.lang))
-    if(!voice&&!confirm('Локальный русский голос не найден. Браузер может использовать сетевой синтез речи. Продолжить?'))return
-    speaking=b;b.setAttribute('aria-pressed','true')
-    const next=()=>{
-      if(speaking!==b)return
-      if(!parts.length||!b.isConnected){silence();return}
-      const utterance=new SpeechSynthesisUtterance(parts.shift())
-      utterance.lang='ru-RU'
-      if(voice)utterance.voice=voice
-      utterance.onend=next
-      utterance.onerror=()=>{if(speaking===b)silence()}
-      speechSynthesis.speak(utterance)
-    }
-    next()
+  if(!speech?.available)return
+  const b=glyph(speaker,'Прослушать ответ',()=>{
+    listening?.cancel()
+    speech.play(b,text,true)
   })
   who.append(b)
+}
+function speechSettings(body){
+  const title=node('label','speech-label','Автоозвучка')
+  title.htmlFor='auto-speech'
+  if(!speech.available){
+    body.append(node('p','muted','Этот браузер не поддерживает озвучку ответов.'))
+    return
+  }
+  const modes=node('select')
+  modes.id=title.htmlFor
+  for(const [key,name] of Object.entries(window.harborSpeech.modes))modes.add(new Option(name,key))
+  modes.value=speech.mode
+  const sample=button('Проба голоса',()=>{sync();speech.play(sample,'Привет! Так звучат мои ответы.',true)},'speech-test')
+  sample.setAttribute('aria-label','Проверить голос')
+  const row=node('div','row'),hint=node('p','muted'),permission=node('label','row muted speech-permission')
+  hint.id='speech-note'
+  hint.setAttribute('role','status')
+  modes.setAttribute('aria-describedby',hint.id)
+  const allow=node('input')
+  allow.type='checkbox'
+  allow.checked=speech.network
+  allow.onchange=()=>{speech.network=allow.checked}
+  permission.append(allow,'Разрешаю браузеру передавать текст сетевой службе озвучки до перезагрузки страницы, если нет русского голоса на устройстве.')
+  function sync(){
+    hint.textContent={
+      off:'Ответы можно слушать вручную. Нажми динамик рядом с ответом.',
+      dictation:'Нажми микрофон в Harbor и отправь распознанный текст. Телефон прочитает итоговый ответ выбранного чата.',
+      always:'Телефон читает новые итоговые ответы выбранного чата, пока Harbor открыт.'
+    }[speech.mode]
+    allow.checked=speech.network
+    permission.hidden=speech.mode==='off'||!!speech.voice()&&!speech.network
+  }
+  modes.onchange=()=>{speech.configure(modes.value);sync()}
+  sync()
+  const dialog=body.closest('dialog')
+  window.speechSynthesis.addEventListener?.('voiceschanged',sync)
+  dialog.addEventListener('close',()=>window.speechSynthesis.removeEventListener?.('voiceschanged',sync),{once:true})
+  row.append(modes,sample)
+  body.append(title,row,hint,permission)
 }
 async function photo(file){
   if(!file.type.startsWith('image/')||file.size>25*1024*1024)throw Error('Выбери фото до 25 МБ.')
@@ -128,10 +169,11 @@ function media(s,changed,toast){
     finally{if(revision===current){processing=false;draw()}}
   }
   const voice=glyph('M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 10v2a7 7 0 0 0 14 0v-2 M12 19v3 M9 22h6','Диктовать сообщение',()=>{
+    speech.stop()
     const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
     if(!Recognition){field.focus();toast('Для диктовки нажми микрофон на клавиатуре устройства.');return}
     if(mic){mic.stop();return}
-    silence()
+    listening?.cancel()
     if(!micConsent&&!confirm('Для диктовки браузер может передавать звук своей службе распознавания. Текст появится в черновике. Продолжить?'))return
     micConsent=true
     const r=mic=new Recognition()
@@ -144,8 +186,11 @@ function media(s,changed,toast){
     voice.setAttribute('aria-pressed','true')
     r.onresult=e=>{
       if(mic!==r)return
-      const words=Array.from(e.results).slice(e.resultIndex).filter(x=>x.isFinal).map(x=>x[0].transcript).join(' ')
-      field.value=[field.value,words].filter(Boolean).join(' ').slice(0,field.maxLength)
+      const words=Array.from(e.results).slice(e.resultIndex).filter(x=>x.isFinal).map(x=>x[0].transcript).join(' ').trim()
+      if(!words)return
+      const next=[field.value,words].filter(Boolean).join(' ').slice(0,field.maxLength)
+      if(next.trim()!==field.value.trim())s.dictated=true
+      field.value=next
       changed()
     }
     r.onerror=()=>{if(mic===r)toast('Не получилось распознать речь. Проверь микрофон или используй диктовку клавиатуры.');finish()}
@@ -153,6 +198,13 @@ function media(s,changed,toast){
     try{r.start();changed()}catch{r.onerror()}
   })
   s.query('hd-send').before(voice)
+  field.addEventListener('beforeinput',()=>{
+    if(field.selectionStart===0&&field.selectionEnd===field.value.length)s.dictated=false
+  })
+  field.addEventListener('input',e=>{
+    if(!field.value.trim())s.dictated=false
+    else if(e.inputType==='insertFromDictation')s.dictated=true
+  })
   tray.hidden=true
   return {
     images:()=>attachments.slice(),busy:()=>!!mic||processing,
@@ -229,5 +281,5 @@ function settings({body,call,active,device}){
     sync()
   }).catch(()=>{status.textContent='Не удалось проверить подписку. Открой настройки ещё раз.'})
 }
-window.harborMobile={start,settings,disconnect,media,reader,silence,pushOn:()=>push}
+window.harborMobile={start,settings,speechSettings,disconnect,media,reader,silence,track:()=>speech.track(),pushOn:()=>push}
 })()

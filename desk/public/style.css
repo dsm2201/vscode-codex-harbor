@@ -352,6 +352,19 @@ dialog .path {font:13px/1.5 Consolas,monospace;overflow-wrap:anywhere;padding:10
 }
 #handoff-desk .phone-tool {flex:none;width:32px;height:33px;padding:0;color:var(--dim-hd);border-radius:9px}
 #handoff-desk .phone-tool[aria-pressed=true] {background:var(--accent-hd);color:var(--on-hd)}
+#handoff-desk .hd-who .phone-tool[aria-pressed=true] svg {color:inherit}
+#handoff-desk #audio-control[aria-pressed=true] svg {fill:currentColor}
+dialog .speech-label {font-size:15px;font-weight:600}
+dialog #auto-speech {flex:1;font-size:16px}
+dialog .row.speech-permission {flex-wrap:nowrap;align-items:flex-start}
+dialog .speech-test[aria-pressed=true] {background:var(--accent-hd);color:var(--on-hd)}
+@media (max-width:390px) {
+  dialog #auto-speech {flex-basis:100%}
+  dialog .speech-test {width:100%}
+}
+@container (max-width:440px) {
+  #handoff-desk .hd-top:has(#audio-control:not([hidden])) .hd-brand>span {display:none}
+}
 #handoff-desk .hd-who .phone-tool {height:28px;width:29px;margin-left:auto}
 #handoff-desk .hd-compose textarea {min-width:0}
 #handoff-desk .phone-tray {display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:6px;color:var(--dim-hd);font-size:12px}

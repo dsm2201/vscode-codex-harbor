@@ -11,7 +11,7 @@ const port=18775
 const origin='http://127.0.0.1:'+port
 const random=()=>randomBytes(32).toString('hex')
 const files=new Map([['/','index.html'],['/style.css','style.css'],['/layout.js','layout.js'],['/ui.js','ui.js'],['/icon.svg','icon.svg']])
-for(const name of ['mobile.js','manifest.webmanifest','sw.js','harbor-192.png','harbor-512.png'])files.set('/'+name,name)
+for(const name of ['mobile.js','speech.js','manifest.webmanifest','sw.js','harbor-192.png','harbor-512.png'])files.set('/'+name,name)
 const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'}
 function serverFor(desk,dir=storage,mobile=null){
   const sessions=new Set()

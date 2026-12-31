@@ -235,8 +235,10 @@
   function activate(i,save=true){
     if(zoom&&i!==active)return
     const changed=active!==i
+    const switched=!cards[i].node.classList.contains('hd-active')
     active=i
     cards.forEach((card,j)=>card.node.classList.toggle('hd-active',j===i))
+    if(switched)root.dispatchEvent(new CustomEvent('hd-active',{detail:i}))
     if(save&&changed)remember()
   }
   function reveal(i){

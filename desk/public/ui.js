@@ -101,6 +101,7 @@ async function call(action,args={},signal,again=true){
   return v
 }
 function modal(title){
+  if(mobile)phone.silence()
   const token=++modalId
   $('#modal-heading').textContent=title
   body.replaceChildren()
@@ -108,7 +109,7 @@ function modal(title){
   return ()=>token===modalId&&dialog.open
 }
 $('#dismiss').onclick=()=>dialog.close()
-dialog.addEventListener('close',()=>{if(!dialog.open)body.replaceChildren()})
+dialog.addEventListener('close',()=>{if(!dialog.open){phone.silence();body.replaceChildren()}})
 dialog.addEventListener('click',e=>{if(e.target===dialog&&e.clientX<dialog.getBoundingClientRect().left)dialog.close()})
 function externalNotice(s,text){
   if(device&&phone.pushOn())return
@@ -302,7 +303,7 @@ function remember(s){
   const anchor=Array.from(log.children).find(n=>n.dataset.message&&n.getBoundingClientRect().bottom>log.getBoundingClientRect().top)
   views.delete(key)
   views.set(key,{positions,pin,top:log.scrollTop,anchor:anchor?.dataset.message,delta:anchor?.offsetTop-log.scrollTop,
-    extra:s.older,cursor:s.cursor,photos:s.media?.images()||[]})
+    extra:s.older,cursor:s.cursor,photos:s.media?.images()||[],dictated:s.dictated,voice:s.voice})
   if(views.size>12)views.delete(views.keys().next().value)
 }
 function select(s,host,id,title){
@@ -315,6 +316,7 @@ function select(s,host,id,title){
   }
   draft(s)
   remember(s)
+  if(mobile&&s.c.node.classList.contains('hd-active'))phone.silence()
   s.media?.clear()
   s.abort?.abort()
   const c=s.c
@@ -329,6 +331,10 @@ function select(s,host,id,title){
   c.log.replaceChildren(el('div','placeholder','Открываю историю…'))
   const key=(device?device+'.':'')+stateKey(host,id)
   c.field.value=drafts.get(key)||sessionStorage.getItem('desk.draft.'+key)||''
+  if(mobile){
+    s.dictated=!!saved?.dictated&&!!c.field.value
+    s.voice=saved?.voice||phone.track()
+  }
   if(saved?.photos.length)s.media?.restore(saved.photos)
   label(s)
   persistSlots()
@@ -356,6 +362,7 @@ async function watch(s,epoch){
           }
           result.messages=prefix.concat(result.messages)
         }
+        const continuous=s.connected&&s.version!==null
         s.state=result
         if(s.review&&!result.pending.some(p=>p.token===s.review.token)){
           if(s.review.active())dialog.close()
@@ -371,6 +378,7 @@ async function watch(s,epoch){
           externalNotice(s,result.activity)
         label(s)
         renderFeed(s,{first})
+        if(continuous)s.voice?.changed(s,old)
       }else if(failures){
         s.connected=true
         s.error=''
@@ -436,9 +444,8 @@ async function perform(s,action,more={}){
   s.problem=''
   label(s)
   try {
-    await call(action,{host:s.host,threadId:s.id,cwd:s.state.meta.cwd,
-      expectedTurnId:s.state.turnId,nonce:nonce(),...more})
-    return true
+    return await call(action,{host:s.host,threadId:s.id,cwd:s.state.meta.cwd,
+      expectedTurnId:s.state.turnId,...more,nonce:more.nonce||nonce()})
   }catch(e){s.problem=e.message;return false}
   finally{s.busy=false;label(s)}
 }
@@ -448,9 +455,13 @@ async function send(s,queue=false){
   if((!text.trim()&&!images.length)||s.media?.busy()||!s.connected||s.busy||!s.state||s.state.pending.length)return
   const type=queue?'queue':s.state.turnId?'steer':'send'
   if(queue&&!confirm('Добавить сообщение в очередь Codex на '+chats[s.i].host+'? Оно будет ждать обработки этим чатом.'))return
-  const ok=await perform(s,type,images.length?{text,images}:{text})
+  const id=nonce()
+  const request=perform(s,type,{nonce:id,text,images:images.length?images:undefined})
+  if(s.dictated)s.voice?.sent(request,id)
+  const ok=await request
   if(ok){
     s.media?.clear()
+    s.dictated=false
     if(s.c.field.value===text)s.c.field.value=''
     draft(s)
     label(s)
@@ -458,7 +469,7 @@ async function send(s,queue=false){
     if(queue)toast('Добавлено в очередь Codex. Запуск зависит от активного клиента.')
     else toast(type==='steer'?'Уточнение принято':'Принято · '+chats[s.i].host)
   }
-  s.c.field.focus({preventScroll:true})
+  if(!mobile||s.c.node.classList.contains('hd-active'))s.c.field.focus({preventScroll:true})
 }
 async function queueView(s){
   const active=modal(chats[s.i].host+' · Очередь Codex')
@@ -833,6 +844,7 @@ function preferences(){
   const active=modal('Компьютеры и настройки')
   if(!mobile||device)body.append(row(btn('Рабочие места',places)))
   if(mobile)body.append(row(btn('Пока меня не было',()=>overview(slots[0],true)),btn('Вкладки VS Code',()=>overview(slots[0]))))
+  if(mobile)phone.speechSettings(body)
   const details=new Map()
   for(const h of hosts){
     const line=el('div','row spread')
@@ -954,7 +966,7 @@ async function init(){
   hosts=info.hosts
   mobile=!!info.mobile
   device=info.device||''
-  if(mobile)phone.start(device,focus,openEvent)
+  if(mobile)phone.start(device,focus,openEvent,{get,save,toast,preferences})
   $('#gate').hidden=true
   $('#handoff-desk').hidden=false
   $('#settings').onclick=$('#devices').onclick=preferences

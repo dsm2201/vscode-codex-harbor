@@ -18,6 +18,10 @@ From the dedicated Harbor window, use the phone icon to pair a browser with a QR
 
 Install the app from the browser, or use **Share → Add to Home Screen** on iPhone. The installed app supports opt-in Web Push for open chats. Notifications contain an event type and an opaque reference to the original conversation. Open IDE tabs and seven days of activity are available on the phone. Delivery depends on the browser push service and device permissions. iOS requires a Home Screen app on iOS 16.4 or newer. The composer accepts three photos per message. Speech recognition fills a draft. Dictation and read-aloud may use the browser's network services.
 
+Under **Settings → Auto read-aloud** (Автоозвучка), try the voice sample and choose **Off** (default), **After dictation** or **Always**. For **After dictation**, use Harbor's microphone and send the draft. A keyboard microphone can appear as typed input, so use **Always** with that option. The browser remembers the mode for this connection.
+
+While the app is visible, Harbor reads new final replies from the selected chat and skips code blocks. Tap the stop button at the top, tap the microphone or select another chat to stop playback. You can also tap the speaker on any reply if the browser blocks autoplay. Harbor prefers a Russian voice on the device. Automatic use of a network voice requires separate consent, which expires on page reload or when you turn the feature off.
+
 Paired browsers can read chats, send tasks and respond to approval prompts. Revoke a device from the phone menu on the host or sign out and revoke from the connected device.
 
 ### Background access
