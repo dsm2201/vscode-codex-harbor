@@ -219,6 +219,7 @@ test("one-hour QR can be replaced or disabled without disturbing trusted devices
     const next=await invite();
     assert.equal((await request(boot,first)).status,403);
     assert.equal((await request(boot,next)).status,200);
+    assert.equal((await request({action:"exchange",op:"list",host:"m0",threadId:"a"},next)).status,403);
     m.stopGuest();
     assert.equal((await request(boot,next)).status,403);
     assert.equal((await request(boot,pc)).status,200);
@@ -262,6 +263,22 @@ test("private Serve starts again with the same address only for a saved scope an
     publicPort=false;
     await second.start("trusted");
     assert.equal(second.origin,origin);assert.equal(second.timeout,undefined);
+    assert.equal((await second.resume(identity,secret)).id,id);
+    // Simulate closing the editor, resuming from the tray, then reopening
+    // the editor. Only the transport and Tailscale identity are stubbed.
+    const b=require("../lib/background"),{save}=require("../lib/model");
+    const c={format:1,version:b.version,profile:null,id:crypto.randomUUID(),origin,scope:second.bound};
+    save(b.file(root,"background.json"),c);
+    second.dispose();
+    const worker=require("../lib/standalone").create(root,c);
+    t.after(()=>worker.dispose());
+    await worker.start("trusted");
+    assert.ok(worker.enabled);
+    assert.equal((await worker.resume(identity,secret)).id,id);
+    save(b.file(root,"stopped"),true);
+    assert.equal(await worker.resume(identity,secret),undefined);
+    worker.dispose();assert.equal(active,false);
+    await second.start("trusted");
     assert.equal((await second.resume(identity,secret)).id,id);
     second.forget(id);assert.equal(active,false);
 });

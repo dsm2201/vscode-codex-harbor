@@ -81,6 +81,16 @@ function render(m){
     const total=button(checking?"cancel":"all",checking?t.cancel:t.all,null,checking?"":"primary",!!m.login||(!checking&&!s.total));
     pieces.push(group("div","line top",group("div","",el("h1","",t.title),el("div","sub",m.name+"  ·  "+(m.applied?t.applied:t.draft))),total),
         group("div","line summary",footer,el("span","counter",t.checked+"  "+s.good+" / "+s.total)),el("p","sub scope",t.scope));
+    if(m.services){
+        const {trusted,background,startup,auto,review,issues,checked}=m.services,ru=lang==="ru";
+        const status={off:ru?"выключен":"off",online:ru?"подключён":"online",waiting:ru?"ожидает Tailscale или профиль":"waiting for Tailscale or profile",offline:ru?"нет ответа от процесса":"not responding"};
+        const yn=v=>v?(ru?"вкл":"on"):(ru?"выкл":"off");
+        pieces.push(group("div","row",
+            el("div","",(ru?"Телефон · доверенных устройств ":"Mobile · trusted devices ")+trusted),
+            el("div","sub",(ru?"Фоновый доступ · ":"Background · ")+status[background]+(ru?" · Автозапуск ":" · Startup ")+yn(startup)),
+            el("div","",(ru?"Навыки · автообмен ":"Skills · automatic sync ")+yn(auto)+(ru?" · Разбор итогов ":" · Task review ")+yn(review)),
+            el("div","sub",(checked?dt(checked,true):(ru?"Нет отчёта":"No report"))+(ru?" · Требуют внимания ":" · Review ")+issues)));
+    }
     const auto=el("input");
     auto.type="checkbox";auto.checked=m.auto;auto.dataset.action="auto";auto.disabled=!!m.login;
     if(m.login)pieces.push(group("div","line row",el("span","grow",t.waitLogin),button("showLogin",t.showLogin,null,"primary")));

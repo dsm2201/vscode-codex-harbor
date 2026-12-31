@@ -26,11 +26,11 @@ function devices(storageRoot,durable=false,windowEnv) {
     config = load(path.join(dir, 'config.json'), config)
   }
   const profile=windowEnv&&config.mode==='switcher'
-    ?()=>require('../lib/deskProfile').readWindowProfile(switcher,windowEnv):undefined
+    ?()=>typeof windowEnv==='function'?windowEnv(switcher):require('../lib/deskProfile').readWindowProfile(switcher,windowEnv):undefined
   function local(persistent=durable) {
     if(windowEnv && config.mode==='switcher'){
-      const {readWindowProfile,unavailable}=require('../lib/deskProfile')
-      const target=readWindowProfile(switcher,windowEnv)
+      const {unavailable}=require('../lib/deskProfile')
+      const target=profile()
       if(!target)throw Error(unavailable)
       return persistent?require('../lib/transport').localDeskProcess(config,target.home)
         :localProcess(config,['app-server'],{probe:true,probeHome:target.home})

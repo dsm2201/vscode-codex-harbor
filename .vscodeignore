@@ -22,6 +22,7 @@
 !assets/HandoffView.exe
 !assets/WindowDock.exe
 !assets/SnapshotHost.exe
+!assets/HarborTray.exe
 !scripts/Install-WindowDock.ps1
 !scripts/Start-WindowDock.ps1
 !assets/qrcode.js

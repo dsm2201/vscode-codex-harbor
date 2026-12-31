@@ -14,11 +14,17 @@ Existing Handoff users can upgrade in place. The extension ID remains `dsm2201.c
 
 ## Trusted phones and computers
 
-From the dedicated Harbor window, use the phone icon to pair a browser with a QR code or an invitation link. Verify the device name on the host within one minute. Both devices need Tailscale. Serve uses private HTTPS on port 18443. Keep that Harbor window open while connected. The permanent URL is available in settings. Access requires the paired browser and Tailscale device, the same host profile and routes. Clearing site data requires pairing again. The one-hour guest QR is also available for temporary use.
+From the dedicated Harbor window, use the phone icon to pair a browser with a QR code or an invitation link. Verify the device name on the host within one minute. Both devices need Tailscale. Serve uses private HTTPS on port 18443. Keep that Harbor window open unless you enable background access. The permanent URL is available in settings. Access requires the paired browser and Tailscale device, the same host profile and routes. Clearing site data requires pairing again. The one-hour guest QR is also available for temporary use.
 
 Install the app from the browser, or use **Share → Add to Home Screen** on iPhone. The installed app supports opt-in Web Push for open chats. Notifications contain an event type and an opaque reference to the original conversation. Open IDE tabs and seven days of activity are available on the phone. Delivery depends on the browser push service and device permissions. iOS requires a Home Screen app on iOS 16.4 or newer. The composer accepts three photos per message. Speech recognition fills a draft. Dictation and read-aloud may use the browser's network services.
 
 Paired browsers can read chats, send tasks and respond to approval prompts. Revoke a device from the phone menu on the host or sign out and revoke from the connected device.
+
+### Background access
+
+After pairing, use the phone menu to keep Harbor available after closing VS Code. Wait for the connected status before closing. A per-user tray app runs in the interactive Windows session with Node.js x64 and Tailscale. Startup at sign-in is a separate choice. The tray and phone menu can disable both. Disable before uninstalling. A sleeping or signed-out host is unavailable. Use the window mode for temporary guest QR codes.
+
+Background access stays pinned to the original Codex profile and routes. The desktop and phone share a chat owner. A reconnect restores subscriptions without repeating actions. Check history if a request lost its confirmation. Background files under mobile in globalStorage include chat and device IDs. Web Push subscriptions use current-user Windows DPAPI and return to VS Code secret storage when window mode resumes. See Computers for status and the Skills summary.
 
 ### Workspaces and files
 
