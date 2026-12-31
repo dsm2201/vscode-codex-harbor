@@ -90,7 +90,7 @@ test("Windows pipes: two clients survive a background binary replacement and kee
     const env={...process.env,HANDOFF_SESSION:"61",LOCALAPPDATA:dir,HANDOFF_PROFILE_HOME:"",HANDOFF_CODEX:path.join(first,"codex.exe")};
     fs.copyFileSync(require.resolve("../profiles/bin/rpc-lines"),path.join(dir,"rpcLines.js"));
     const file=location(env);
-    for(const f of ["moveHost","moveFiles","moveHistory","remoteWorkspace","transport","model","skillRoutes","chatProjects","compaction","threadHistory","sessionUsage","continuity","deskActivity","codexInstall","ownerUpgrade","deskRuntime","deskHost"]){
+    for(const f of ["moveHost","moveFiles","moveHistory","remoteWorkspace","transport","model","skillRoutes","chatProjects","compaction","threadHistory","sessionUsage","continuity","deskActivity","codexInstall","ownerUpgrade","deskRuntime","deskFeed","deskHost"]){
         let src=fs.readFileSync(require.resolve("../lib/"+f),"utf8");
         if(f==="deskRuntime"){
             src=src.replace("spawn(install.exe,args,","spawn(process.execPath,["+JSON.stringify(engine)+",install.version],")
