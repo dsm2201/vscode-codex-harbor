@@ -108,7 +108,7 @@ function modal(title){
   return ()=>token===modalId&&dialog.open
 }
 $('#dismiss').onclick=()=>dialog.close()
-dialog.addEventListener('close',()=>body.replaceChildren())
+dialog.addEventListener('close',()=>{if(!dialog.open)body.replaceChildren()})
 dialog.addEventListener('click',e=>{if(e.target===dialog&&e.clientX<dialog.getBoundingClientRect().left)dialog.close()})
 function externalNotice(s,text){
   if(device&&phone.pushOn())return
@@ -538,12 +538,122 @@ async function openEvent(ref){
   try{showTarget(await call('resolveEvent',{ref}),null,true)}
   catch(e){toast(e.message)}
 }
+function places(){
+  const active=modal('Рабочие места'),key='places.'+(device||'desk')
+  const items=get(key,[])
+  const name=el('input')
+  name.placeholder='Название набора чатов';name.maxLength=48
+  const changed=rows=>{
+    save(key,rows)
+    if(JSON.stringify(get(key,null))!==JSON.stringify(rows))return toast('Проверь свободное место в браузере.')
+    places()
+  }
+  body.append(row(name,btn('Сохранить',()=>{
+    const title=name.value.trim(),layout=window.handoff.snapshot()
+    if(!title||items.some(x=>x.title===title)||items.length>=16)return toast('Выбери новое название. Лимит — 16 наборов.')
+    if(!layout||slots.some(s=>!s.id||!s.state))return toast('Открой три чата и заверши настройку панелей.')
+    changed([...items,{title,layout,pins:slots.map(s=>({host:s.host,id:s.id}))}])
+  },'place-save')),el('small','muted','Сохраняются три чата, размеры панелей и фокус в этом браузере.'))
+  for(const item of items)body.append(row(btn(item.title,async()=>{
+    const epoch=slots.map(s=>s.epoch)
+    try{
+      if(item.pins.length!==3||new Set(item.pins.map(p=>stateKey(p.host,p.id))).size!==3||
+        item.pins.some(t=>!showDevice(t.host)))throw Error('Проверь компьютеры этого набора.')
+      const chats=await Promise.all(item.pins.map(t=>call('checkChat',{host:t.host,threadId:t.id})))
+      if(!active())return
+      if(!window.handoff.snapshot()||slots.some((s,i)=>s.busy||s.media?.busy()||s.epoch!==epoch[i]))
+        return toast('Заверши ввод и открой набор заново.')
+      // Store all drafts first. A swap must not trigger the single-tab jump.
+      for(const s of slots){draft(s);remember(s);s.abort?.abort();s.state=null;s.id=null}
+      for(const [i,t] of item.pins.entries())select(slots[i],t.host,t.id,chats[i].title)
+      window.handoff.apply(item.layout)
+      dialog.close()
+    }catch(e){if(active())toast(e.message)}
+  },'place-open'),btn('Удалить',()=>{if(confirm('Удалить набор «'+item.title+'»? Чаты сохранятся.'))changed(items.filter(x=>x!==item))})))
+}
+const fileHash=async data=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('')
+async function files(s){
+  const active=modal('Файлы чата · '+chats[s.i].host)
+  const {host,id:threadId,epoch}=s
+  const valid=()=>active()&&s.epoch===epoch&&device&&!stopped
+  const transfer=p=>{
+    if(!valid())throw Error('Передача остановлена.')
+    return call('exchange',{...p,host,threadId})
+  }
+  const status=el('small','muted','Получаю список…')
+  body.append(status)
+  let busy=false
+  async function run(fn){
+    if(busy||!valid())return
+    busy=true
+    try{await fn()}catch(e){status.textContent=e.message+' Обнови список перед повтором.'}finally{busy=false}
+  }
+  try{
+    const list=await transfer({op:'list'})
+    if(!valid())return
+    const input=el('input');input.type='file';input.hidden=true
+    const path=el('code','',list.dir)
+    path.style.overflowWrap='anywhere'
+    status.textContent='Файлы остаются на ПК чата. До 16 МиБ на файл. Файл можно передать в работу, вставив его путь в сообщение.'
+    body.append(path,row(input,btn('Отправить файл',()=>input.click()),btn('Обновить',()=>{if(!busy)files(s)})))
+    const insert=file=>{
+      if(!valid()||s.busy||!s.state)return toast('Открой файлы заново после подключения.')
+      s.c.field.value+=(s.c.field.value?'\n':'')+file
+      draft(s);label(s);dialog.close();visit(s.i)
+    }
+    const progress=(pos,n)=>{status.textContent='Передача · '+Math.floor(100*pos/n)+'%'}
+    input.onchange=()=>run(async()=>{
+      const f=input.files[0];input.value=''
+      if(!f)return
+      if(!f.size||f.size>list.size)throw Error('Выбери непустой файл до 16 МиБ.')
+      const data=new Uint8Array(await f.arrayBuffer()),digest=await fileHash(data)
+      const {token,block}=await transfer({op:'begin',name:f.name,bytes:f.size,digest})
+      if(!token||block!==192*1024)throw Error('Обнови Harbor.')
+      let next
+      for(let offset=0;offset<data.length;offset+=block){
+        const end=Math.min(offset+block,data.length)
+        let raw=''
+        for(let i=offset;i<end;i+=8192)raw+=String.fromCharCode(...data.subarray(i,Math.min(end,i+8192)))
+        next=await transfer({op:'append',token,offset,part:btoa(raw)})
+        if(next.offset!==end)throw Error('Проверь размер файла.')
+        progress(end,data.length)
+      }
+      if(next.digest!==digest)throw Error('Файл не подтверждён.')
+      if(!valid())return
+      status.textContent='Файл сохранён и проверен.'
+      body.append(row(el('strong','',f.name),btn('Вставить путь в чат',()=>insert(next.file))))
+    })
+    for(const f of list.files){
+      const line=row(btn(f.name+' · '+Math.ceil(f.bytes/1024)+' КБ',()=>run(async()=>{
+        if(f.bytes<=0||f.bytes>16*1024*1024||list.block!==192*1024)throw Error('Проверь размер файла.')
+        const data=new Uint8Array(f.bytes)
+        let digest
+        for(let offset=0;offset<f.bytes;offset+=list.block){
+          const r=await transfer({op:'read',offset,name:f.name})
+          if(!offset)digest=r.digest
+          const part=Uint8Array.from(atob(r.part),c=>c.charCodeAt(0))
+          if(r.bytes!==f.bytes||part.length!==Math.min(list.block,f.bytes-offset))throw Error('Файл изменился.')
+          data.set(part,offset);progress(offset+part.length,f.bytes)
+        }
+        if(await fileHash(data)!==digest||!valid())throw Error('Не удалось проверить файл.')
+        const a=el('a','','Сохранить копию')
+        a.href=URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}))
+        a.download=f.name;line.append(a)
+        setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},120000)
+        status.textContent='Файл проверен. Нажми «Сохранить копию».'
+      })),btn('В чат',()=>insert(list.dir+'\\'+f.name)))
+      body.append(line)
+    }
+  }catch(e){status.textContent=e.message}
+}
 function overview(s,events=false){
   const active=modal(events?'Пока меня не было':'Вкладки VS Code')
   const labels={done:'Ответ готов',failed:'Ошибка',question:'Ждёт ответа',working:'В работе',idle:'Открыт'}
   const controls=row(btn(events?'Вкладки VS Code':'Журнал событий',()=>overview(s,!events)),
     btn('Все чаты',()=>picker(s)),btn('Обновить',()=>overview(s,events)))
   const results=el('div','threads live-feed'),status=el('small','muted','Проверяю компьютеры…')
+  controls.append(btn('Рабочие места',places,'places'))
+  if(device&&s.id)controls.append(btn('Файлы',()=>files(s),'exchange'))
   body.append(controls,status,results)
   const rows=new Map(),errors=new Map()
   function paint(){
@@ -721,6 +831,7 @@ async function screenView(h){
 }
 function preferences(){
   const active=modal('Компьютеры и настройки')
+  if(!mobile||device)body.append(row(btn('Рабочие места',places)))
   if(mobile)body.append(row(btn('Пока меня не было',()=>overview(slots[0],true)),btn('Вкладки VS Code',()=>overview(slots[0]))))
   const details=new Map()
   for(const h of hosts){

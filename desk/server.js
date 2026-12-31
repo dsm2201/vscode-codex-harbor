@@ -138,6 +138,7 @@ function serverFor(desk,dir=storage,mobile=null){
         return row&&desk.hosts.has(row.host)?send(200,row):send(404,{error:'Событие недоступно. Открой журнал на этом устройстве.'})
       }
     }
+    if(p.action==='exchange'&&(!mobile||!device))return denied()
     if(p.action==='close'){
       for(const h of desk.hosts.values())for(const c of h.chats.values()){
         if(c.turnId||c.sending||c.pending.size)return send(409,{error:'Есть незавершённые задачи. Дождитесь ответа или остановите их в карточках.'})

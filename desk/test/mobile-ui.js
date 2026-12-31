@@ -65,14 +65,36 @@ async function check({tls,send,run,click,resize,ready,until,shot,output,storage,
     const local=m.desk.hosts.get('m0')
     local.spec.durable=true
     const original=bridge.call.bind(bridge)
-    bridge.call=(method,args)=>method==='handoff/overview'?Promise.resolve({
+    const inbox=new (require('../../lib/exchange').Exchange)(storage)
+    bridge.call=(method,args)=>method==='handoff/exchange'?Promise.resolve(inbox.handle(bridge,
+      {...args,threadId:'00000000-0000-0000-0000-000000000001'})):method==='handoff/overview'?Promise.resolve({
       tabs:[{id:'b',status:'working'},{id:'a',status:'idle'}],
       events:[{id:'a',at:Date.now(),kind:'question'}]
     }):method==='handoff/attach'?Promise.resolve({protocol:1}):original(method,args)
     await click('.hd-card .ide-tabs')
+    await click('dialog .places')
+    await run('document.querySelector("dialog input").value="Разработка"')
+    await click('.place-save')
+    assert.ok(await until('!!document.querySelector(".place-open")'))
+    await click('#dismiss')
+    await click('.hd-card .ide-tabs')
     assert.ok(await until('!!document.querySelector(".live-feed [data-event=working]")'))
     await click('.live-feed [data-event=working]')
     assert.ok(await until('!handoff.cards[0].field.disabled&&!handoff.cards[0].field.value'))
+    await click('.hd-card .ide-tabs')
+    await click('dialog .places')
+    await click('dialog .place-open')
+    assert.ok(await until('!handoff.cards[0].field.disabled&&handoff.cards[0].field.value==="Проверка звука"&&!!document.querySelector(".phone-tray img")'))
+    await click('.hd-card .ide-tabs')
+    await click('dialog .exchange')
+    assert.ok(await until('!!document.querySelector("dialog input[type=file]")'))
+    await run('(()=>{const f=document.querySelector("dialog input[type=file]"),d=new DataTransfer();d.items.add(new File(["text"],"check.txt"));f.files=d.files;f.dispatchEvent(new Event("change"))})()')
+    assert.ok(await until('document.querySelector("dialog").textContent.includes("сохранён и проверен")'))
+    await run('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Обновить").click()')
+    assert.ok(await until('document.querySelector("dialog").textContent.includes("check.txt ·")'))
+    await run('[...document.querySelectorAll("dialog button")].find(b=>b.textContent.startsWith("check.txt")).click()')
+    assert.ok(await until('!!document.querySelector("dialog a[download]")'))
+    await click('#dismiss')
     await click('.hd-card .ide-tabs')
     await run('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Журнал событий").click()')
     assert.ok(await until('!!document.querySelector(".live-feed [data-event=question]")'))

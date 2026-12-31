@@ -450,6 +450,21 @@ class Desk {
     }
     const host=this.hosts.get(p.host)
     if(!host)bad('Неизвестный компьютер.')
+    if(p.action==='checkChat'){
+      const chat=await host.chat(p.threadId)
+      const t=verify((await host.bridge.call('thread/read',{threadId:chat.id,includeTurns:false})).thread,chat.id)
+      if(t.ephemeral||t.archived||t.cwd!==chat.meta.cwd)bad('Чат недоступен или перемещён.')
+      return {title:chat.meta.title}
+    }
+    if(p.action==='exchange'){
+      if(!host.spec.durable)bad('Для обмена обновите Harbor на этом ПК.')
+      const chat=await host.chat(p.threadId)
+      const generation=host.bridge.generation
+      if(p.op==='begin'||p.op==='list')verify((await host.bridge.call('thread/read',{threadId:chat.id,includeTurns:false})).thread,chat.id)
+      if(signal?.aborted||generation!==host.bridge.generation)bad('Откройте обмен заново.')
+      const {op,name,bytes,digest,part,offset,token}=p
+      return host.bridge.call('handoff/exchange',{threadId:chat.id,op,name,bytes,digest,part,offset,token},20000)
+    }
     if(p.action==='overview'){
       if(!host.spec.durable)bad('Для вкладок обновите Harbor на этом ПК.')
       await host.bridge.open()

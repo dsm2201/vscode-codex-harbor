@@ -20,6 +20,10 @@ Install the app from the browser, or use **Share → Add to Home Screen** on iPh
 
 Paired browsers can read chats, send tasks and respond to approval prompts. Revoke a device from the phone menu on the host or sign out and revoke from the connected device.
 
+### Workspaces and files
+
+Save named chat groups from the desktop picker or the mobile Tabs menu. Layouts are local to the editor workspace or browser. Use Exchange files with the active chat or Tabs → Files on a trusted device. The separate chat folder on the host is shared with trusted devices, never with guest sessions. Use a new file name, up to 16 MiB per file and 64 MiB per chat. Refresh after an interruption. Remove copies on the host when finished. File transfer alone sends no chat message.
+
 ## Desktop shortcut
 
 The dedicated Desk workspace opens a searchable list of local chats. Click a row to open the native Codex tab in the same window. **Все ПК** retains the multi-computer layout. The list is available before quota checks finish. If Codex requests sign-in, choose **Получить ссылку и код** to start a device login for the selected local profile. Open the link from the terminal in a trusted browser and enter the one-time code there.

@@ -3,7 +3,7 @@
   "displayName": "Codex Harbor",
   "description": "Accounts, chat history, project skills and multi-PC workspaces for Codex in VS Code on Windows x64.",
   "publisher": "dsm2201",
-  "version": "2.11.0",
+  "version": "2.12.0",
   "author": "dsm2201",
   "repository": {
     "type": "git",
@@ -304,6 +304,18 @@
         "category": "Codex Harbor",
         "title": "%maximize%",
         "icon": "$(screen-full)",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.places",
+        "category": "Codex Harbor",
+        "title": "%places%",
+        "enablement": "codexHandoff.inDesk"
+      },
+      {
+        "command": "codexHandoff.files",
+        "category": "Codex Harbor",
+        "title": "%chatFiles%",
         "enablement": "codexHandoff.inDesk"
       },
       {

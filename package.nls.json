@@ -14,6 +14,8 @@
   "panels": "Panels",
   "maximize": "Toggle focus",
   "resetDesk": "Reset panel sizes",
+  "places": "Saved workspaces",
+  "chatFiles": "Exchange files with the active chat",
   "about": "About and updates",
   "status": "Account and connection diagnostics",
   "setup": "Set up computers (Russian)",

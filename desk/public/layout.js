@@ -723,5 +723,7 @@
     }
   }
   root.querySelectorAll('[data-tooltip]').forEach(n=>n.title=n.dataset.tooltip)
-  window.handoff={cards,chats,update,icon,visit,focus(i){if(!zoom||active!==i)openFocus(i)}}
+  window.handoff={cards,chats,update,icon,visit,focus(i){if(!zoom||active!==i)openFocus(i)},
+    snapshot:()=>!edit&&!drag&&JSON.parse(JSON.stringify(snapshot())),
+    apply(p){if(!edit&&!drag){restore(p);commit('Рабочее место открыто');reveal(active)}}}
 })()
