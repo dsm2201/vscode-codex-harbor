@@ -344,3 +344,24 @@ dialog .path {font:13px/1.5 Consolas,monospace;overflow-wrap:anywhere;padding:10
 @container (max-width:560px) {
   #handoff-desk .hd-brand:has(#running:not([hidden])) > span {display:none}
 }
+#handoff-desk .phone-tool {flex:none;width:32px;height:33px;padding:0;color:var(--dim-hd);border-radius:9px}
+#handoff-desk .phone-tool[aria-pressed=true] {background:var(--accent-hd);color:var(--on-hd)}
+#handoff-desk .hd-who .phone-tool {height:28px;width:29px;margin-left:auto}
+#handoff-desk .hd-compose textarea {min-width:0}
+#handoff-desk .phone-tray {display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:6px;color:var(--dim-hd);font-size:12px}
+#handoff-desk .remove-photo {padding:0;position:relative;overflow:hidden;border:1px solid var(--tint-hd);border-radius:10px}
+#handoff-desk .remove-photo img {width:50px;height:50px;object-fit:cover}
+#handoff-desk .remove-photo span {position:absolute;top:0;right:0;color:white;background:#10141bbb;border-bottom-left-radius:9px;width:21px}
+#gate .retry {cursor:pointer;background:#5545c5;color:#fff;padding:11px 15px;border-radius:8px;border:0}
+#gate details {margin-top:24px;padding-top:16px;border-top:1px solid #8886}
+#gate summary {cursor:pointer;font-weight:600;margin-bottom:12px}
+#gate input {display:block;width:100%;margin:12px auto;padding:10px;font:inherit;border:1px solid #8888;border-radius:8px;box-sizing:border-box}
+dialog .muted {overflow-wrap:anywhere}
+@container (max-width:310px) {
+  #handoff-desk .hd-compose {gap:3px}
+  #handoff-desk .phone-tool {width:28px}
+}
+@media (display-mode:standalone) {
+  body {padding-bottom:env(safe-area-inset-bottom)}
+  #handoff-desk {height:calc(100dvh - env(safe-area-inset-bottom))}
+}

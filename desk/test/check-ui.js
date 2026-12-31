@@ -4,7 +4,8 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process');
 const chrome=['Google/Chrome/Application/chrome.exe','Microsoft/Edge/Application/msedge.exe'].flatMap(rel=>[process.env.ProgramFiles,process.env['ProgramFiles(x86)'],process.env.LOCALAPPDATA].filter(Boolean).map(root=>path.join(root,rel))).find(fs.existsSync)
 if(!chrome)throw Error('Use Chrome or Edge for the UI tests')
-const processChrome=spawn(chrome,['--headless=new','--remote-debugging-pipe','--no-default-browser-check','--no-first-run','--disable-extensions','--disable-background-networking','--disable-sync','--disable-component-update','--user-data-dir='+fs.mkdtempSync(path.join(require('node:os').tmpdir(),'desk-chrome-')),'about:blank'],{stdio:['ignore','ignore','pipe','pipe','pipe'],windowsHide:true});
+const mobile=require('./mobile-ui'),certificate=mobile.certificate()
+const processChrome=spawn(chrome,['--headless=new','--ignore-certificate-errors-spki-list='+certificate.pin,'--remote-debugging-pipe','--no-default-browser-check','--no-first-run','--disable-extensions','--disable-background-networking','--disable-sync','--disable-component-update','--user-data-dir='+fs.mkdtempSync(path.join(require('node:os').tmpdir(),'desk-chrome-')),'about:blank'],{stdio:['ignore','ignore','pipe','pipe','pipe'],windowsHide:true});
 const pause=ms=>new Promise(r=>setTimeout(r,ms)),pending=new Map();let seq=0,buf='',ses, logs=[];
 processChrome.stdio[4].setEncoding('utf8');
 processChrome.stdio[4].on('data',d=>{
@@ -166,6 +167,7 @@ assert.deepEqual(reloaded,saved)
 console.log('Resize, undo, redo, magnetic docking, focus, Esc and reload passed')
 mockServer.close()
 mockServer.closeAllConnections()
+await mobile.check({tls:certificate.tls,send,run,click,resize,ready,until,shot,output,storage,pause})
 
  assert.deepEqual(logs,[])
 })().catch(err=>{console.error(err);process.exitCode=1}).finally(()=>{clearTimeout(timer);send('Browser.close',{},null).catch(()=>{});setTimeout(()=>{if(processChrome.exitCode===null)processChrome.kill()},1200).unref()});

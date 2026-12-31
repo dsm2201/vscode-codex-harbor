@@ -5,15 +5,20 @@ const http=require('node:http')
 const {randomBytes}=require('node:crypto')
 const {Desk}=require('./desk')
 const {devices}=require('./connections')
+const {credential,cookie}=require('../lib/mobileTrust')
 const storage=path.join(process.env.LOCALAPPDATA||require('node:os').homedir(),'HandoffDesk')
 const port=18775
 const origin='http://127.0.0.1:'+port
 const random=()=>randomBytes(32).toString('hex')
 const files=new Map([['/','index.html'],['/style.css','style.css'],['/layout.js','layout.js'],['/ui.js','ui.js'],['/icon.svg','icon.svg']])
-const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml'}
+for(const name of ['mobile.js','manifest.webmanifest','sw.js','harbor-192.png','harbor-512.png'])files.set('/'+name,name)
+const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'}
 function serverFor(desk,dir=storage,mobile=null){
   const sessions=new Set()
   const bindings=new Map()
+  function revoke(id){
+    for(const [key,b] of bindings)if(b.id===id){sessions.delete(key);bindings.delete(key)}
+  }
   const instance=random()
   fs.mkdirSync(dir,{recursive:true})
   const timer=setInterval(()=>{
@@ -38,12 +43,13 @@ function serverFor(desk,dir=storage,mobile=null){
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('Cross-Origin-Resource-Policy','same-origin')
-    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
     const denied=()=>send(403,{error:'Доступ закрыт. Откройте Codex Harbor в VS Code.'})
     const site=mobile?.origin||'http://127.0.0.1:'+server.address()?.port
     if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==new URL(site).host)return denied()
     const from=req.headers['x-forwarded-for']?.split(',').at(-1)?.trim()
     const peer=JSON.stringify([from,req.headers['tailscale-user-login']])
+    const identity={ip:from,login:req.headers['tailscale-user-login']}
     if(mobile&&(!mobile.enabled||!req.headers['tailscale-user-login']||!require('node:net').isIP(from||'')||
       req.headers['x-forwarded-proto']!=='https'))return denied()
     if(req.method==='GET'){
@@ -52,7 +58,7 @@ function serverFor(desk,dir=storage,mobile=null){
       if(!name)return send(404,{error:'Нет такой страницы.'})
       try{
         const data=fs.readFileSync(path.join(__dirname,'public',name))
-        res.writeHead(200,{'Content-Type':types[path.extname(name)]+'; charset=utf-8'})
+        res.writeHead(200,{'Content-Type':types[path.extname(name)]+(name.endsWith('.png')?'':'; charset=utf-8')})
         return res.end(data)
       }catch{return send(500,{error:'Файл приложения недоступен.'})}
     }
@@ -60,23 +66,36 @@ function serverFor(desk,dir=storage,mobile=null){
        req.headers['content-type']!=='application/json'||req.headers['x-handoff-desk']!=='1')return denied()
     const abort=new AbortController()
     res.on('close',()=>abort.abort())
+    const token=req.headers['x-desk-session']
+    const binding=bindings.get(token)
+    const device=binding?.id
+    const proof=mobile&&credential(req.headers.cookie)
+    const valid=()=>sessions.has(token)&&(!mobile||mobile.enabled&&binding?.peer===peer&&
+      (!device||proof===binding.proof)&&mobile.current(device))
+    const maxSize=mobile&&valid()?4200000:150000
     let p
     try{
       const data=[]
       let size=0
       for await(const chunk of req){
         size+=chunk.length
-        if(size>150000)return send(413,{error:'Слишком большой запрос.'})
+        if(size>maxSize)return send(413,{error:'Слишком большой запрос.'})
         data.push(chunk)
       }
       p=JSON.parse(Buffer.concat(data).toString())
       if(!p||Array.isArray(p)||typeof p!=='object')return denied()
     }catch{return send(400,{error:'Некорректный запрос.'})}
-    if(p.action==='unlock'){
-      if(typeof p.grant!=='string'||!/^[a-f0-9]{64}$/.test(p.grant))return denied()
+    if(p.action==='unlock'||mobile&&p.action==='resume'){
+      const unlock=p.action==='unlock'
+      if(unlock&&(typeof p.grant!=='string'||!/^[a-f0-9]{64}$/.test(p.grant)))return denied()
+      let access
       if(mobile){
-        if(!mobile.claim(p.grant))return denied()
-        sessions.clear();bindings.clear()
+        try{
+          access=unlock?await mobile.claim(p.grant,identity,abort.signal):await mobile.resume(identity,proof)
+          if(!access||!mobile.enabled||!mobile.current(access.id))return denied()
+          if(access.secret)res.setHeader('Set-Cookie',cookie(access.secret))
+          if(!access.id)mobile.guestSession()
+        }catch{return send(503,{error:'Проверь Tailscale и подтверждение устройства в Harbor.'})}
       }else{
         const key=path.join(dir,'grant-'+p.grant)
         try{
@@ -88,18 +107,32 @@ function serverFor(desk,dir=storage,mobile=null){
       }
       const session=random()
       sessions.add(session)
-      if(mobile)bindings.set(session,peer)
-      if(sessions.size>32)sessions.delete(sessions.values().next().value)
-      return send(200,{session})
+      if(mobile)bindings.set(session,{peer,id:access.id,proof:access.secret})
+      if(sessions.size>32){
+        const oldest=sessions.values().next().value
+        sessions.delete(oldest);bindings.delete(oldest)
+      }
+      return send(200,{session,device:access?.id,selected:access?.selected})
     }
-    const token=req.headers['x-desk-session']
-    if(!sessions.has(token)||mobile&&bindings.get(token)!==peer)return denied()
+    if(!valid())return denied()
     if(mobile){
       if(p.action==='close')return denied()
       if(p.action==='logout'){
-        sessions.delete(token);bindings.delete(token);mobile.stopScreen()
+        if(device){
+          try{mobile.forget(device,res)}catch{return send(409,{error:'Не удалось отозвать доверие. Проверь доступ в Harbor.'})}
+          res.setHeader('Set-Cookie',cookie(''))
+        }else mobile.stopGuest()
         return send(200,{closed:true})
       }
+      if(['pushKey','pushSave','pushOff','pushTest'].includes(p.action)){
+        if(!device||!mobile.push)return denied()
+        try{
+          const result=await mobile.push.configure(device,p)
+          return valid()?send(200,result):denied()
+        }catch{return send(409,{error:'Web Push недоступен. Проверь разрешения, подключение и подписку.'})}
+      }
+      if(p.action==='watch'&&device&&desk.hosts.has(p.host)&&typeof p.threadId==='string'&&p.threadId.length<=128)
+        mobile.push?.watch(device,p.slot,p.host,p.threadId)
     }
     if(p.action==='close'){
       for(const h of desk.hosts.values())for(const c of h.chats.values()){
@@ -113,16 +146,21 @@ function serverFor(desk,dir=storage,mobile=null){
     }
     try{
       let result
-      if(mobile&&p.action==='screen')result=await mobile.screen(p)
+      if(mobile&&p.action==='screen')result=await mobile.screen(p,device)
       else if(mobile&&p.action==='desktops')result=mobile.desktops()
       else result=await desk.perform(p,abort.signal)
-      if(mobile&&(!mobile.enabled||!sessions.has(token)))return denied()
-      send(200,mobile&&p.action==='bootstrap'?{...result,mobile:true}:result)
+      if(mobile&&!valid())return denied()
+      send(200,mobile&&p.action==='bootstrap'?{...result,mobile:true,device,
+        slots:device?mobile.push?.watches.get(device)?.map(s=>s&&({host:s.host,id:s.threadId})):undefined}:result)
     }
-    catch(err){send(409,{error:err.code&&typeof err.code==='string'?'Проверьте соединение и настройку Handoff.':String(err.message).slice(0,320)})}
+    catch(err){
+      if(mobile&&!valid())return denied()
+      send(409,{error:err.code&&typeof err.code==='string'?'Проверьте соединение и настройку Handoff.':String(err.message).slice(0,320)})
+    }
   })
   server.on('close',()=>clearInterval(timer))
   server.instance=instance
+  server.revoke=revoke
   return server
 }
 if(require.main===module){

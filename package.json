@@ -3,7 +3,7 @@
   "displayName": "Codex Harbor",
   "description": "Accounts, chat history, project skills and multi-PC workspaces for Codex in VS Code on Windows x64.",
   "publisher": "dsm2201",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "author": "dsm2201",
   "repository": {
     "type": "git",
@@ -36,9 +36,11 @@
     }
   },
   "devDependencies": {
+    "@block65/webcrypto-web-push": "2.0.0",
     "@types/node": "22.15.30",
     "@types/vscode": "1.96.0",
     "@vscode/vsce": "4.1.1",
+    "esbuild": "0.27.4",
     "typescript": "5.8.3",
     "ws": "8.23.4"
   },

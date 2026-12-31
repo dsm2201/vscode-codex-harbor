@@ -8,6 +8,21 @@ const {metadata,messages,squash,question,decision,displayItem,trim,rpcError}=req
 const access={sandbox:'workspace-write',approvalPolicy:'on-request'}
 const validId=s=>typeof s==='string'&&s.length>0&&s.length<160
 const bad=message=>{throw Error(message)}
+function userInput(p){
+  if(typeof p.text!=='string'||p.text.length>24000)bad('Введите сообщение до 24 000 символов.')
+  const images=p.images??[]
+  if(!Array.isArray(images)||images.length>3)bad('Можно приложить до трёх фотографий.')
+  const input=p.text.trim()?[{type:'text',text:p.text.trim(),text_elements:[]}]:[]
+  for(const url of images){
+    if(typeof url!=='string'||url.length>1200000||!/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(url))
+      bad('Приложите фотографию в формате JPEG.')
+    const data=Buffer.from(url.slice(23),'base64')
+    if(data.length<16||data.at(-2)!==255||data.at(-1)!==217)bad('Фотография повреждена.')
+    input.push({type:'image',url})
+  }
+  if(!input.length)bad('Введите сообщение до 24 000 символов.')
+  return input
+}
 const revision=()=>randomUUID()
 const verify=(t,id)=>{if(!t||t.id!==id)bad('Codex вернул другой чат. Отправка отменена.');return t}
 
@@ -221,12 +236,11 @@ class Chat {
   }
   async input(p){
     if(this.sending)bad('Предыдущая отправка ещё не подтверждена.')
-    if(typeof p.text!=='string'||!p.text.trim()||p.text.length>24000)bad('Введите сообщение до 24 000 символов.')
+    const input=userInput(p)
     if(!sameFolder(p.cwd,this.meta.cwd))bad('Папка проекта изменилась. Сначала обновите чат.')
     if(this.releasing)await this.releasing
     if(this.sending)bad('Предыдущая отправка ещё не подтверждена.')
     if(this.pending.size)bad('Сначала ответьте на запрос Codex.')
-    const input=[{type:'text',text:p.text.trim(),text_elements:[]}]
     const params={threadId:this.id,input,clientUserMessageId:p.nonce}
     const b=this.bridge
     const generation=b.generation
@@ -298,7 +312,9 @@ class Chat {
         }
       }
       request.generation=this.bridge.generation
+      const first=!this.pending.size
       this.pending.set(request.meta.token,request)
+      if(first)this.host.notify?.(this.id,'question')
       this.signal()
       return true
     }
@@ -318,12 +334,14 @@ class Chat {
     }else if(method==='turn/started'&&p.turn?.id&&(this.owned||this.sending||this.host.spec.durable))this.begin(p.turn.id)
     else if(method==='turn/completed'&&p.turn?.id){
       const t=p.turn
+      const active=this.turnId===t.id&&!this.closedTurns.has(t.id)
       if(this.closedTurns.size>=256)this.closedTurns.delete(this.closedTurns.values().next().value)
       this.closedTurns.add(t.id)
       if(this.turnId&&this.turnId!==t.id)return true
       for(const item of t.items||[])this.put(item,t.id)
       this.turnId=null
       this.activity=t.status==='completed'?'Готово':t.status==='failed'?'Ошибка':'Остановлено'
+      if(active&&['completed','failed'].includes(t.status))this.host.notify?.(this.id,t.status==='failed'?'failed':'done')
       if(t.error)this.warning=rpcError(t.error).message
       for(const [k,q] of this.pending)if(!q.meta.turnId||q.meta.turnId===t.id)this.pending.delete(k)
       this.changedAt=Date.now()
@@ -486,4 +504,4 @@ class Desk {
     }
   }
 }
-module.exports={Desk,Host,Chat}
+module.exports={Desk,Host,Chat,userInput}

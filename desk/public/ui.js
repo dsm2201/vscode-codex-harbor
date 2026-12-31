@@ -2,6 +2,7 @@
 ;(()=>{
 const $=s=>document.querySelector(s)
 const {cards,chats,update,icon,visit,focus}=window.handoff
+const phone=window.harborMobile
 const dialog=$('#dialog'),body=$('#body')
 const nonce=()=>crypto.randomUUID()
 const el=(tag,cls='',text='')=>{
@@ -23,6 +24,7 @@ const basename=s=>String(s||'').split(/[\\/]/).filter(Boolean).pop()||'Прое�
 const stateKey=(host,id)=>host+'@'+id
 const remaining=ms=>new Promise(r=>setTimeout(r,ms))
 let session=sessionStorage.getItem('desk.session')||''
+let device='',renewing
 let stopped=false,hosts=[],toastTimer,modalId=0,mobile=false
 let notifyOn=get('notifications',false)
 const drafts=new Map()
@@ -43,11 +45,25 @@ function gate(message){
   $('#handoff-desk').hidden=true
   $('#gate').hidden=false
   $('#gate p').textContent=message
+  for(const n of $('#gate').querySelectorAll('details,.retry'))n.hidden=false
   if(dialog.open)dialog.close()
-  for(const s of slots)s.abort?.abort()
+  for(const s of slots){s.abort?.abort();s.media?.clear()}
+  phone.silence()
 }
-async function call(action,args={},signal){
+function setSession(info){
+  session=info.session
+  sessionStorage.setItem('desk.session',session)
+}
+async function renew(){
+  if(!renewing)renewing=call('resume').then(info=>{
+    if(device&&info.device!==device){gate('Устройство изменилось. Открой Harbor заново.');throw Error('Доступ изменился.')}
+    setSession(info)
+  }).finally(()=>{renewing=null})
+  return renewing
+}
+async function call(action,args={},signal,again=true){
   let r,v
+  const submitted=session
   const controller=new AbortController()
   const cancel=()=>controller.abort()
   const timer=setTimeout(cancel,action==='watch'&&args.rev?40000:action==='screen'?22000:action==='logout'?5000:85000)
@@ -60,6 +76,7 @@ async function call(action,args={},signal){
     if(r.status!==403)v=await r.json()
   }catch(error){
     if(signal?.aborted)throw error
+    if(['bootstrap','resume','unlock'].includes(action))throw Error('Проверь Tailscale и окно Harbor на основном ПК. Затем открой ссылку ещё раз.')
     if(action==='watch')throw Error('Нет связи с Desk. Пробую подключиться заново.')
     throw Error('Нет подтверждения от Desk. Проверьте подключение и историю, прежде чем отправить снова.')
   }finally{
@@ -67,8 +84,16 @@ async function call(action,args={},signal){
     signal?.removeEventListener('abort',cancel)
   }
   if(r.status===403){
+    if(again&&location.protocol==='https:'&&action!=='unlock'&&action!=='resume'&&!stopped){
+      if(submitted===session)await renew()
+      // Only a read may be repeated after reauthentication. Preserve the draft
+      // and leave all actions to the user if the previous result is uncertain.
+      if(['bootstrap','watch','older','list','activity','desktops','queueItems'].includes(action))
+        return call(action,args,signal,false)
+      throw Error('Связь восстановлена. Проверь историю перед повтором действия.')
+    }
     sessionStorage.removeItem('desk.session')
-    gate(location.protocol==='https:'?'Открой новый QR-код в Codex Harbor на компьютере.':'Откройте раздел телефона в Codex Harbor на этом ПК.')
+    gate(location.protocol==='https:'?'Проверь Tailscale. Для нового браузера или после отзыва доступа получи QR-код или приглашение через значок телефона в Harbor.':'Откройте раздел телефона в Codex Harbor на этом ПК.')
     throw Error('Сеанс закрыт.')
   }
   if(!r.ok)throw Error(v.error||'Ошибка запроса.')
@@ -85,6 +110,7 @@ $('#dismiss').onclick=()=>dialog.close()
 dialog.addEventListener('close',()=>body.replaceChildren())
 dialog.addEventListener('click',e=>{if(e.target===dialog&&e.clientX<dialog.getBoundingClientRect().left)dialog.close()})
 function externalNotice(s,text){
+  if(device&&phone.pushOn())return
   if(notifyOn&&window.Notification?.permission==='granted'&&(!document.hasFocus()||s.c.node.hidden)){
     try{
       const n=new Notification(chats[s.i].host+' · Codex Harbor',{body:text,tag:s.host+'-'+s.i,icon:'/icon.svg'})
@@ -126,7 +152,8 @@ function label(s){
   field.placeholder=!st?'Ожидаю чат…':st.turnId?'Уточнить · '+host:'Ответить · '+host
   q('hd-send').title=st?.turnId?'Уточнить текущую задачу':'Отправить в '+host
   q('hd-send').setAttribute('aria-label',q('hd-send').title)
-  const canSend=s.connected&&st&&!s.busy&&!st.pending.length&&!!field.value.trim()
+  s.media?.update()
+  const canSend=s.connected&&st&&!s.busy&&!st.pending.length&&!s.media?.busy()&&(!!field.value.trim()||!!s.media?.images().length)
   q('hd-send').disabled=!canSend
   q('enqueue').disabled=!canSend
   q('new-thread').disabled=s.busy
@@ -195,6 +222,7 @@ function message(m){
   const who=el('div','hd-who')
   who.innerHTML=icon('mark',16)+'Codex'
   if(m.phase==='commentary')who.append(el('span','','Ход работы'))
+  if(mobile&&m.text)phone.reader(who,m.text)
   n.append(who,formatted(m.text))
   return n
 }
@@ -248,11 +276,11 @@ async function loadMore(s){
   finally{s.paging=false}
 }
 function persistSlots(){
-  save('slots',slots.map(s=>({host:s.host,id:s.id})))
+  save(device?'slots.'+device:'slots',slots.map(s=>({host:s.host,id:s.id})))
 }
 function draft(s){
   if(!s.host||!s.id||!s.state)return
-  const key=stateKey(s.host,s.id)
+  const key=(device?device+'.':'')+stateKey(s.host,s.id)
   if(s.c.field.value)drafts.set(key,s.c.field.value)
   else drafts.delete(key)
   try{
@@ -269,13 +297,15 @@ function select(s,host,id,title){
     return
   }
   draft(s)
+  s.media?.clear()
   s.abort?.abort()
   const c=s.c
   Object.assign(s,{host,id,title,epoch:s.epoch+1,connected:false,state:null,cursor:null,version:null,
     error:'',problem:'',older:[],nodes:new Map(),abort:new AbortController()})
   c.positions={}
   c.log.replaceChildren(el('div','placeholder','Открываю историю…'))
-  c.field.value=drafts.get(stateKey(host,id))||sessionStorage.getItem('desk.draft.'+stateKey(host,id))||''
+  const key=(device?device+'.':'')+stateKey(host,id)
+  c.field.value=drafts.get(key)||sessionStorage.getItem('desk.draft.'+key)||''
   label(s)
   persistSlots()
   watch(s,s.epoch)
@@ -284,7 +314,7 @@ async function watch(s,epoch){
   let failures=0
   while(!stopped&&s.epoch===epoch){
     try{
-      const result=await call('watch',{host:s.host,threadId:s.id,rev:s.version,compact:true},s.abort.signal)
+      const result=await call('watch',{host:s.host,threadId:s.id,rev:s.version,compact:true,slot:s.i},s.abort.signal)
       if(s.epoch!==epoch||stopped)return
       const first=!s.state,old=s.state
       if(!result.same&&result.meta.id!==s.id)throw Error('Получен другой чат.')
@@ -390,11 +420,13 @@ async function perform(s,action,more={}){
 }
 async function send(s,queue=false){
   const text=s.c.field.value
-  if(!text.trim()||!s.connected||s.busy||!s.state||s.state.pending.length)return
+  const images=s.media?.images()||[]
+  if((!text.trim()&&!images.length)||s.media?.busy()||!s.connected||s.busy||!s.state||s.state.pending.length)return
   const type=queue?'queue':s.state.turnId?'steer':'send'
   if(queue&&!confirm('Добавить сообщение в очередь Codex на '+chats[s.i].host+'? Оно будет ждать обработки этим чатом.'))return
-  const ok=await perform(s,type,{text})
+  const ok=await perform(s,type,images.length?{text,images}:{text})
   if(ok){
+    s.media?.clear()
     if(s.c.field.value===text)s.c.field.value=''
     draft(s)
     label(s)
@@ -637,13 +669,17 @@ function preferences(){
     notices.checked=notifyOn
     save('notifications',notifyOn)
   }
-  body.append(el('h3','','Оформление'),theme,row(notices,'Уведомления о готовности и запросах Codex'))
+  body.append(el('h3','','Оформление'),theme)
+  if(!device)body.append(row(notices,'Уведомления о готовности и запросах Codex'))
+  if(mobile)phone.settings({body,call,active,device})
   body.append(el('p','muted','Двойной щелчок по заголовку включает фокус. Esc возвращает раскладку. Alt + 1, 2, 3 выбирает карточку. Enter отправляет сообщение, Shift + Enter добавляет строку.'))
   if(mobile){
-    body.append(el('p','muted','Сообщения выполняются на выбранном ПК с настройками доступа Codex. Связь с телефоном действует, пока открыто окно Desk на компьютере, где ты получил QR-код.'))
-    body.append(btn('Выйти на телефоне',async()=>{
-      gate('Закрываю сеанс…')
-      await call('logout').catch(()=>{})
+    body.append(el('p','muted','Задачи выполняются на выбранном ПК. Для связи оставь открытым окно Harbor, в котором выдано приглашение.'))
+    body.append(btn(device?'Выйти и отозвать доверие':'Выйти на устройстве',async()=>{
+      if(device&&!confirm('Отозвать эту привязку? Чтобы войти снова, понадобится новое приглашение.'))return
+      try{await call('logout')}catch(e){toast(e.message);return}
+      gate('Сеанс закрыт.')
+      if(device){localStorage.removeItem('hd.slots.'+device);await phone.disconnect()}
       sessionStorage.removeItem('desk.session')
       for(const k of Object.keys(sessionStorage))if(k.startsWith('desk.draft.'))sessionStorage.removeItem(k)
       location.replace('/')
@@ -669,6 +705,7 @@ function preferences(){
 }
 function wire(s){
   const {c,query}=s
+  if(mobile)s.media=phone.media(s,()=>{draft(s);label(s)},toast)
   query('thread-pick').onclick=()=>picker(s)
   query('new-thread').onclick=()=>picker(s,true)
   c.field.oninput=()=>{draft(s);label(s)}
@@ -700,28 +737,70 @@ function wire(s){
 async function init(){
   document.documentElement.dataset.theme=get('theme','system')
   const grant=location.hash.slice(1)
-  if(grant){
-    history.replaceState(null,'','/')
-    session=(await call('unlock',{grant})).session
-    sessionStorage.setItem('desk.session',session)
+  let selected
+  const slot=/^slot-[0-2]$/.test(grant)?Number(grant.at(-1)):null
+  if(grant)history.replaceState(null,'','/')
+  if(grant&&slot===null){
+    if(location.protocol==='https:')$('#gate p').textContent='Подключаюсь. Если Harbor запросит подтверждение, сверь имя устройства на основном ПК.'
+    const info=await call('unlock',{grant})
+    setSession(info)
+    selected=info.selected
   }
+  if(!session&&location.protocol==='https:')await renew()
   if(!session){gate(location.protocol==='https:'?'Подключи телефон через QR-код в Codex Harbor на компьютере.':'Откройте Codex Harbor в VS Code на этом ПК. Он создаст защищённое подключение.');return}
   const info=await call('bootstrap')
   hosts=info.hosts
   mobile=!!info.mobile
+  device=info.device||''
+  if(mobile)phone.start(device,focus)
   $('#gate').hidden=true
   $('#handoff-desk').hidden=false
   $('#settings').onclick=$('#devices').onclick=preferences
   deviceStatus()
-  const pins=get('slots',[])
+  const pins=get(device?'slots.'+device:'slots',info.slots||[])
   const sorted=hosts.slice().sort((a,b)=>Number(b.local)-Number(a.local))
+  const first=selected?.id?sorted.findIndex(h=>h.id===selected.host):-1
+  if(first>=0&&first<slots.length)pins[first]=selected
   slots.forEach((s,i)=>{
     wire(s)
     const pin=pins[i]
     const known=pin?.id&&showDevice(pin.host)
     connect(s,known||sorted[i],known?pin:null)
   })
+  if(slot!==null)focus(slot)
+  else if(first>=0&&first<slots.length)requestAnimationFrame(()=>visit(first))
   activity()
 }
 init().catch(error=>{if(!stopped)gate(error.message)})
+if(location.protocol==='https:'){
+  const retry=btn('Подключиться снова',()=>location.reload(),'retry')
+  const manual=el('details'),input=el('input')
+  retry.hidden=manual.hidden=true
+  input.type='password';input.autocomplete='off';input.spellcheck=false
+  input.placeholder='Вставь ссылку-приглашение'
+  input.setAttribute('aria-label',input.placeholder)
+  const connect=btn('Подключить это приложение',async()=>{
+    let url
+    try{url=new URL(input.value.trim())}catch{}
+    input.value=''
+    if(url?.origin!==location.origin||url.pathname!=='/'||!/^#[a-f0-9]{64}$/.test(url.hash)){
+      $('#gate p').textContent='Нужна новая ссылка-приглашение с этого же компьютера.'
+      return
+    }
+    connect.disabled=true
+    $('#gate p').textContent='Подтверди имя устройства на основном ПК.'
+    try{
+      setSession(await call('unlock',{grant:url.hash.slice(1)}))
+      location.replace('/')
+    }catch(e){$('#gate p').textContent=e.message;connect.disabled=false}
+  },'retry')
+  manual.append(el('summary','','Установленное приложение просит войти?'),
+    el('div','','В меню телефона на основном ПК скопируй приглашение для другого ПК и вставь сюда в течение минуты.'),input,connect)
+  $('#gate').append(retry,manual)
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){phone.silence();return}
+    if(stopped||!mobile)return
+    for(const s of slots)if(s.id&&!s.busy)resume(s)
+  })
+}
 })()

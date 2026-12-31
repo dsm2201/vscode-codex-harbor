@@ -16,4 +16,8 @@ The local adapter for Codex exec-server uses [ws](https://github.com/websockets/
 
 qrcode-generator 1.4.4 by Kazuhiko Arase. Copyright (c) 2009 Kazuhiko Arase. See [assets/qrcode.LICENSE](assets/qrcode.LICENSE).
 
+## Web Push
+
+The VSIX includes @block65/webcrypto-web-push and uint8array-extras under the MIT license. The packaged copyright notices and license terms are in lib/pushBundle.LICENSE.
+
 Codex, OpenAI, Visual Studio Code, Microsoft, GitHub and Tailscale are names of their respective owners. This project is independent and has no official affiliation with these vendors.

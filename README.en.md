@@ -12,6 +12,14 @@ Install VS Code 1.96 or later and the official OpenAI Codex extension. Download 
 
 Existing Handoff users can upgrade in place. The extension ID remains `dsm2201.codex-handoff`. Wait for work to finish, disable the standalone profile switcher and skills extension without removing their data, then reload all windows in that profile. While the standalone extensions are enabled, Harbor defers to them to prevent concurrent writers.
 
+## Trusted phones and computers
+
+From the dedicated Harbor window, use the phone icon to pair a browser with a QR code or an invitation link. Verify the device name on the host within one minute. Both devices need Tailscale. Serve uses private HTTPS on port 18443. Keep that Harbor window open while connected. The permanent URL is available in settings. Access requires the paired browser and Tailscale device, the same host profile and routes. Clearing site data requires pairing again. The one-hour guest QR is also available for temporary use.
+
+Install the app from the browser, or use **Share → Add to Home Screen** on iPhone. The installed app supports opt-in Web Push for open chats. Notifications contain a generic event and a column number. Delivery depends on the browser push service and device permissions. iOS requires a Home Screen app on iOS 16.4 or newer. The composer accepts three photos per message. Speech recognition fills a draft. Dictation and read-aloud may use the browser's network services.
+
+Paired browsers can read chats, send tasks and respond to approval prompts. Revoke a device from the phone menu on the host or sign out and revoke from the connected device.
+
 ## Desktop shortcut
 
 The dedicated Desk workspace opens a searchable list of local chats. Click a row to open the native Codex tab in the same window. **Все ПК** retains the multi-computer layout. The list is available before quota checks finish. If Codex requests sign-in, choose **Получить ссылку и код** to start a device login for the selected local profile. Open the link from the terminal in a trusted browser and enter the one-time code there.

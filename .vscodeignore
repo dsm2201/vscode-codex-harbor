@@ -13,6 +13,7 @@
 !ui/style.css
 !lib/**/*.js
 !lib/ws/LICENSE
+!lib/pushBundle.LICENSE
 !scripts/access.ps1
 !scripts/RecoveryTask.ps1
 !assets/CodexHandoff.exe
