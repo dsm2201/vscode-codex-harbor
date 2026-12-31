@@ -489,13 +489,22 @@ function startProxy(dataDir, selected, accounts, backendArgs, registryDir, owner
       return;
     }
     if (message.method === "initialized") initializedMessage = message;
-    const submitsTurn = message.method === "turn/start" || message.method === "turn/steer";
+    const submitsTurn = ["turn/start", "turn/steer", "turn/interrupt", "thread/queue/add", "thread/queue/delete"].includes(message.method);
+    const changed = () => changingAccount || switching || current.id !== requestedAccount;
+    // Do not attribute a quota response to a different profile or carry a
+    // queued action across a switch while earlier requests are being restored.
+    if (message.method === "account/rateLimits/read" && changed()) {
+      if (message.id !== undefined) process.stdout.write(JSON.stringify({ id: message.id, error: {
+        code: -32603, message: "Codex is changing accounts. Retry this request after the switch.",
+      } }) + "\n");
+      return;
+    }
     const rejectTurn = () => {
       if (message.id !== undefined) process.stdout.write(JSON.stringify({ id: message.id, error: {
         code: -32603, message: "Codex changed profiles before this message was sent. Submit a new request when ready.",
       } }) + "\n");
     };
-    if (submitsTurn && (changingAccount || switching || current.id !== requestedAccount)) return rejectTurn();
+    if (submitsTurn && changed()) return rejectTurn();
     while (switching) await new Promise((resolve) => setTimeout(resolve, 50));
     if (child?.stdin.writable) {
       try { await ensureConversation(message); }
@@ -503,6 +512,7 @@ function startProxy(dataDir, selected, accounts, backendArgs, registryDir, owner
         if (message.id !== undefined) process.stdout.write(JSON.stringify({ id: message.id, error: { code: -32603, message: "This conversation could not be restored. Reopen it from history and retry; the selected account remains active." } }) + "\n");
         return;
       }
+      if (submitsTurn && changed()) return rejectTurn();
       turnLifecycle.recordClientMessage(message);
       if (message.id !== undefined && message.method) {
         ignoredReplies.delete(message.id);

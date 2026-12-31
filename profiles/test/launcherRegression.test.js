@@ -68,7 +68,10 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
  if (!m.method && serverReplies.has(m.id)) { const reply = serverReplies.get(m.id); serverReplies.delete(m.id); return reply(); }
  if (m.method === 'initialize') return send({id:m.id,result:{}});
  if (m.method === 'account/rateLimits/read') {
-  if (process.env.HANG_QUOTA === '1') return;
+  if (process.env.HANG_QUOTA === '1') {
+   fs.writeFileSync(path.join(process.env.TEST_ROOT, 'quota-' + account), 'received');
+   return;
+  }
   return send({id:m.id,result:{primary:{usedPercent:0}}});
  }
  if (m.method === 'thread/start' || m.method === 'thread/fork') {
@@ -137,7 +140,11 @@ test("new and forked conversations survive a switch; success waits for every res
   await waitFor(() => fs.access(path.join(f.root, "resume-second")).then(() => true));
   await delay(350);
   await assert.rejects(fs.access(path.join(c.state, "switch-result.json")));
+  c.send({ id: 8, method: "account/rateLimits/read", params: {} });
+  c.send({ id: 9, method: "thread/queue/add", params: { threadId: "chat-new", input: [] } });
   c.send({ id: 7, method: "turn/start", params: { threadId: "chat-new" } });
+  assert.match((await c.response(8)).error.message, /changing accounts/);
+  assert.match((await c.response(9)).error.message, /changed profiles/);
   assert.match((await c.response(7)).error.message, /changed profiles/);
   assert.equal((await f.result(c)).success, true);
   for (const [id, threadId] of [[4, "chat-new"], [5, "chat-fork"]]) {
@@ -244,9 +251,13 @@ test("an unanswered background read cannot hold a manual switch pending forever"
   const f = await fixture(t, { HANG_QUOTA: "1" });
   const c = await f.launch("window-a");
   c.send({ id: 18, method: "account/rateLimits/read", params: {} });
+  // The switch request is a separate file, not sequenced with stdin.
+  // Establish that the first process actually has an unanswered read.
+  await waitFor(() => fs.access(path.join(f.root, "quota-first")).then(() => true));
   await f.requestSwitch(c);
   assert.equal((await f.result(c)).success, true);
   assert.match((await c.response(18)).error.message, /changing accounts/);
+  await assert.rejects(fs.access(path.join(f.root, "quota-second")));
 });
 
 test("a conversation with accepted turns is never silently replaced by an empty session", async (t) => {
