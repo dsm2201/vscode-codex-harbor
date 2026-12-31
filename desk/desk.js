@@ -220,13 +220,13 @@ class Chat {
   }
   scheduleRelease(){
     clearTimeout(this.releaseTimer)
-    if(!this.owned||this.turnId||this.pending.size)return
+    if(!this.owned||this.turnId||this.pending.size||this.voice)return
     this.releaseTimer=setTimeout(()=>this.release().catch(()=>{}),4500)
     this.releaseTimer.unref()
   }
   async release(){
     if(this.releasing)return this.releasing
-    if(this.turnId||this.sending||this.pending.size||(!this.owned&&this.subscribed==null))return
+    if(this.voice||this.turnId||this.sending||this.pending.size||(!this.owned&&this.subscribed==null))return
     const epoch=this.epoch
     this.releasing=this.bridge.call('thread/unsubscribe',{threadId:this.id}).then(()=>{
       if(this.epoch!==epoch)return
@@ -551,7 +551,7 @@ class Desk {
   sweep(){
     for(const [key,r] of this.requests)if(Date.now()-r.time>3600000)this.requests.delete(key)
     for(const h of this.hosts.values())for(const [id,t] of h.chats){
-      if(t.sending||t.turnId||t.pending.size||Date.now()-t.touched<600000)continue
+      if(t.voice||t.sending||t.turnId||t.pending.size||Date.now()-t.touched<600000)continue
       if(t.owned||t.subscribed!=null)t.release().catch(()=>{})
       else h.chats.delete(id)
     }

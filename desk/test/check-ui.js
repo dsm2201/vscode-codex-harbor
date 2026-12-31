@@ -13,6 +13,7 @@ processChrome.stdio[4].on('data',d=>{
   for(let l of lines){
     const m=JSON.parse(l);if(m.id && pending.has(m.id)){const r=pending.get(m.id);pending.delete(m.id);m.error?r[1](Error(m.error.message)):r[0](m.result)}
     if(m.method==='Runtime.exceptionThrown')logs.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text)
+    if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error')logs.push('console.error')
   }
 });
 function send(method,params={},sessionId=ses){

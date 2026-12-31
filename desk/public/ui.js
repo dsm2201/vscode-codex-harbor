@@ -43,6 +43,7 @@ function toast(s){
 }
 function gate(message){
   stopped=true
+  window.harborCall?.stop()
   $('#handoff-desk').hidden=true
   $('#gate').hidden=false
   $('#gate p').textContent=message
@@ -67,16 +68,18 @@ async function call(action,args={},signal,again=true){
   const submitted=session
   const controller=new AbortController()
   const cancel=()=>controller.abort()
-  const timer=setTimeout(cancel,action==='watch'&&args.rev?40000:action==='screen'?22000:action==='logout'?5000:85000)
+  const timer=setTimeout(cancel,action==='voice'?(args.op==='start'?34000:6500):action==='watch'&&args.rev?40000:action==='screen'?22000:action==='logout'?5000:85000)
   if(signal?.aborted)cancel()
   else signal?.addEventListener('abort',cancel,{once:true})
   try{
     r=await fetch('/api',{method:'POST',cache:'no-store',redirect:'error',signal:controller.signal,
+      keepalive:action==='voice'&&args.op==='stop',
       headers:{'Content-Type':'application/json','X-Handoff-Desk':'1','X-Desk-Session':session},
       body:JSON.stringify({...args,action})})
     if(r.status!==403)v=await r.json()
   }catch(error){
     if(signal?.aborted)throw error
+    if(action==='voice')throw Error('Связь с Harbor прервалась. Проверьте подключение и чат.')
     if(['bootstrap','resume','unlock'].includes(action))throw Error('Проверь Tailscale и окно Harbor на основном ПК. Затем открой ссылку ещё раз.')
     if(action==='watch')throw Error('Нет связи с Desk. Пробую подключиться заново.')
     throw Error('Нет подтверждения от Desk. Проверьте подключение и историю, прежде чем отправить снова.')
@@ -85,6 +88,7 @@ async function call(action,args={},signal,again=true){
     signal?.removeEventListener('abort',cancel)
   }
   if(r.status===403){
+    if(action==='voice')throw Error('Проверьте доступ доверенного устройства в Harbor.')
     if(again&&location.protocol==='https:'&&action!=='unlock'&&action!=='resume'&&!stopped){
       if(submitted===session)await renew()
       // Only a read may be repeated after reauthentication. Preserve the draft
@@ -156,6 +160,7 @@ function label(s){
   q('hd-send').title=st?.turnId?'Уточнить текущую задачу':'Отправить в '+host
   q('hd-send').setAttribute('aria-label',q('hd-send').title)
   s.media?.update()
+  window.harborCall?.update(s)
   const canSend=s.connected&&st&&!s.busy&&!st.pending.length&&!s.media?.busy()&&(!!field.value.trim()||!!s.media?.images().length)
   q('hd-send').disabled=!canSend
   q('enqueue').disabled=!canSend
@@ -316,6 +321,7 @@ function select(s,host,id,title){
   }
   draft(s)
   remember(s)
+  window.harborCall?.leaving(s)
   if(mobile&&s.c.node.classList.contains('hd-active'))phone.silence()
   s.media?.clear()
   s.abort?.abort()
@@ -918,6 +924,7 @@ function wire(s){
     const tabs=btn('Вкладки',()=>overview(s),'ide-tabs')
     tabs.title='Вкладки VS Code и журнал событий'
     query('new-thread').before(tabs)
+    if(device)window.harborCall.wire(s,{call,toast,review,visit,host:()=>showDevice(s.host)?.name})
   }
   query('thread-pick').onclick=()=>picker(s)
   query('new-thread').onclick=()=>picker(s,true)

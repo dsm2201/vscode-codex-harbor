@@ -39,7 +39,7 @@ function start(device,focus,openEvent,{get,save,toast,preferences}){
     else toast(message)
   }
   speech=window.harborSpeech.create({initial:get(key,'off'),save:value=>save(key,value),update,
-    recording:()=>!!listening,notify})
+    recording:()=>!!listening||window.harborCall?.active,notify})
   if(speech.available){
     update(speech.mode,false)
     document.querySelector('#settings').after(quick)
@@ -169,6 +169,7 @@ function media(s,changed,toast){
     finally{if(revision===current){processing=false;draw()}}
   }
   const voice=glyph('M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 10v2a7 7 0 0 0 14 0v-2 M12 19v3 M9 22h6','Диктовать сообщение',()=>{
+    if(window.harborCall?.active)return toast('Сначала завершите разговор с Harbor.')
     speech.stop()
     const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
     if(!Recognition){field.focus();toast('Для диктовки нажми микрофон на клавиатуре устройства.');return}

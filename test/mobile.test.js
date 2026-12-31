@@ -52,6 +52,46 @@ async function setup(t,root,mode="pair"){
     };
     return {m,request,pair};
 }
+test("voice signalling is bound to the trusted session, selected device, profile and chat",async t=>{
+    const {m,request,pair}=await setup(t,temp(t));
+    const phone=await pair(),other=await pair("100.64.0.6");
+    const grant=m.link(undefined,true).split("#")[1];
+    const guest=await request({action:"unlock",grant});
+    const host=m.desk.hosts.get("m0"),bridge=host.bridge,ops=[];
+    host.spec.durable=true;
+    const original=bridge.call.bind(bridge);
+    bridge.call=async(method,p)=>{
+        if(method==="handoff/attach")return {protocol:1};
+        if(method!=="handoff/voice")return original(method,p);
+        ops.push(p.op);
+        return {check:{voice:1},start:{sdp:"private-answer"},pulse:{live:true,user:"demo"},stop:{stopped:true}}[p.op];
+    };
+    const target={host:"m0",threadId:"a"};
+    const state=await request({...target,action:"watch"},phone);
+    const start={...target,action:"voice",op:"start",cwd:state.meta.cwd,sdp:"offer",callId:crypto.randomUUID()};
+    assert.equal((await request(start,guest)).status,403);
+    assert.equal((await request(start,{...phone,cookie:""})).status,403);
+    assert.equal((await request({...start,cwd:"unrelated"},phone)).status,409);
+    assert.equal((await request(start,phone)).sdp,"private-answer");
+    assert.equal((await request({...start,callId:crypto.randomUUID()},other)).status,409);
+    const pulse={...start,op:"pulse"};
+    assert.equal((await request(pulse,other)).status,409);
+    assert.equal((await request({...pulse,threadId:"b"},phone)).status,409);
+    assert.equal((await request(pulse,phone)).user,"demo");
+    assert.ok(host.chats.get("a").voice);
+    await host.chats.get("a").release();
+    assert.ok(!bridge.calls.some(c=>c.method==="thread/unsubscribe"));
+    m.forget(phone.device);
+    assert.equal((await request(pulse,phone)).status,403);
+    assert.deepEqual(ops,["check","start","pulse","stop"]);
+    assert.equal(host.chats.get("a").voice,false);
+    assert.equal((await request(start,other)).status,409);
+    bridge.thread.cwd+="moved";
+    const changed=await request({...start,callId:crypto.randomUUID()},other);
+    assert.equal(changed.status,409);
+    assert.equal(ops.filter(op=>op==="start").length,1);
+    assert.equal(bridge.calls.filter(c=>c.method==="turn/start").length,0);
+});
 test("paired phone and PC keep separate access across a service restart and selective revocation",async t=>{
     const root=temp(t);
     const previous=await setup(t,root);

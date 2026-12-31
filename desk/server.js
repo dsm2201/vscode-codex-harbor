@@ -11,12 +11,14 @@ const port=18775
 const origin='http://127.0.0.1:'+port
 const random=()=>randomBytes(32).toString('hex')
 const files=new Map([['/','index.html'],['/style.css','style.css'],['/layout.js','layout.js'],['/ui.js','ui.js'],['/icon.svg','icon.svg']])
-for(const name of ['mobile.js','speech.js','manifest.webmanifest','sw.js','harbor-192.png','harbor-512.png'])files.set('/'+name,name)
+for(const name of ['mobile.js','speech.js','call.js','call.css','manifest.webmanifest','sw.js','harbor-192.png','harbor-512.png'])files.set('/'+name,name)
 const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'}
 function serverFor(desk,dir=storage,mobile=null){
   const sessions=new Set()
   const bindings=new Map()
+  const voice=mobile&&new (require('./voice').Voice)(desk)
   function revoke(id){
+    if(id&&voice?.current?.device===id)voice.end()
     for(const [key,b] of bindings)if(b.id===id){sessions.delete(key);bindings.delete(key)}
   }
   const instance=random()
@@ -110,11 +112,23 @@ function serverFor(desk,dir=storage,mobile=null){
       if(mobile)bindings.set(session,{peer,id:access.id,proof:access.secret})
       if(sessions.size>32){
         const oldest=sessions.values().next().value
+        if(voice?.current?.token===oldest)voice.end()
         sessions.delete(oldest);bindings.delete(oldest)
       }
       return send(200,{session,device:access?.id,selected:access?.selected})
     }
     if(!valid())return denied()
+    if(p.action==='voice'){
+      if(!mobile||!device||!proof||mobile.mode!=='trusted')return denied()
+      try{
+        const reply=await voice.request(p,token,device,valid,abort.signal)
+        if(!valid())return denied()
+        return send(200,reply)
+      }catch(e){
+        if(!valid())return denied()
+        return send(409,{error:voice.message(e)})
+      }
+    }
     if(mobile){
       if(p.action==='close')return denied()
       if(p.action==='logout'){
@@ -165,7 +179,7 @@ function serverFor(desk,dir=storage,mobile=null){
       send(409,{error:err.code&&typeof err.code==='string'?'Проверьте соединение и настройку Handoff.':String(err.message).slice(0,320)})
     }
   })
-  server.on('close',()=>clearInterval(timer))
+  server.on('close',()=>{clearInterval(timer);voice?.end()})
   server.instance=instance
   server.revoke=revoke
   return server

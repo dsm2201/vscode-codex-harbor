@@ -71,6 +71,7 @@ async function check({tls,send,run,click,resize,ready,until,shot,output,storage,
       tabs:[{id:'b',status:'working'},{id:'a',status:'idle'}],
       events:[{id:'a',at:Date.now(),kind:'question'}]
     }):method==='handoff/attach'?Promise.resolve({protocol:1}):original(method,args)
+    await require('./call-ui')({bridge,send,run,click,resize,until,shot,output,pause})
     await click('.hd-card .ide-tabs')
     await click('dialog .places')
     await run('document.querySelector("dialog input").value="Разработка"')

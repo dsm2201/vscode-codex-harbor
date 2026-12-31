@@ -22,6 +22,14 @@ Under **Settings → Auto read-aloud** (Автоозвучка), try the voice s
 
 While the app is visible, Harbor reads new final replies from the selected chat and skips code blocks. Tap the stop button at the top, tap the microphone or select another chat to stop playback. You can also tap the speaker on any reply if the browser blocks autoplay. Harbor prefers a Russian voice on the device. Automatic use of a network voice requires separate consent, which expires on page reload or when you turn the feature off.
 
+### Talk to Harbor
+
+On a trusted browser over Tailscale, choose a chat, check the target computer, and tap the green handset next to **Tabs**. Allow microphone access. Wait for the listening indicator, speak, then pause for a reply. You can interrupt or ask follow-up questions. Tap **К чату** to see the chat during a call and tap the call timer to return. You can mute yourself. Handle approvals on screen.
+
+This experimental feature requires up-to-date Harbor on both computers, Codex realtime support with ChatGPT sign-in, HTTPS and WebRTC. Audio goes to OpenAI. Account limits and the chat's current permissions apply. Full access may allow commands without a prompt. For projects linked to remote folders over SSH, choose a chat on the computer with the files. Calls are unavailable to temporary QR guests.
+
+Harbor asks the browser to keep the screen awake during the call. Switching chats, locking the screen, moving the page to the background or losing connectivity ends the call. Work already started can continue in Codex. Check the chat before repeating a command. Automatic read-aloud pauses during calls.
+
 Paired browsers can read chats, send tasks and respond to approval prompts. Revoke a device from the phone menu on the host or sign out and revoke from the connected device.
 
 ### Background access

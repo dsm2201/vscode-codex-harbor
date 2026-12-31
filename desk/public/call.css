@@ -1,0 +1,78 @@
+#handoff-desk .thread-line .call-phone {
+  flex:none; margin-left:auto; padding:7px 9px; color:var(--done-hd);
+  background:color-mix(in srgb,var(--done-hd) 11%,transparent); font-size:12px; font-weight:600
+}
+#handoff-desk .thread-line .call-phone+.ide-tabs {margin-left:0}
+#handoff-desk .call-phone svg,#call svg {
+  height:18px; width:18px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round
+}
+@container (max-width:420px) {#handoff-desk .call-phone span {display:none}}
+#handoff-desk .call-bar {display:flex; background:var(--pale-hd); border-radius:11px; margin-bottom:6px; font-size:12px}
+#handoff-desk .call-bar button:first-child {flex:1; min-width:0; display:block; text-align:left; overflow:hidden; text-overflow:ellipsis}
+#handoff-desk .call-bar button:last-child {color:light-dark(#a51c36,#ff9b9b)}
+#call {
+  --signal:#67e7c7; color-scheme:dark; color:#f4fafc; width:min(440px,100vw);
+  max-width:100vw; height:min(730px,94dvh); max-height:100dvh;
+  background:radial-gradient(ellipse at 50% 40%,color-mix(in srgb,var(--signal) 9%,transparent),transparent 62%),#101920;
+  border:1px solid #ffffff20; border-radius:28px; padding:20px 24px; text-align:center;
+  box-shadow:0 16px 70px #0006; overflow:auto; overscroll-behavior:contain
+}
+#call::backdrop {background:#08111caa; backdrop-filter:blur(8px)}
+#call[data-mode=work],#call[data-mode=loading] {--signal:#86bfff}
+#call[data-mode=speaking] {--signal:#baabff}
+#call[data-mode=wait] {--signal:#ffd180}
+#call[data-mode=muted] {--signal:#b0bbca}
+#call[data-mode=lost] {--signal:#ff9198}
+#call button {border:none; background:#fff1; color:#f4fafc; min-height:42px}
+#call button:hover {background:#ffffff20}
+#call .call-head {display:flex; align-items:center; gap:10px; font-size:16px; font-weight:600}
+#call .call-head time {color:#b4c6cf; font-size:14px; font-weight:400; font-variant-numeric:tabular-nums}
+#call #call-fold {margin-left:auto; font-size:14px; border-radius:22px}
+#call #call-fold span {display:inline-block; transform:translateY(-2px); padding-left:5px}
+.call-destination {margin-top:22px}
+.call-destination strong {color:var(--signal); font-size:14px}
+.call-destination span {display:block; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; font-weight:600; font-size:19px}
+.call-center {flex:1; display:flex; flex-direction:column; justify-content:center; align-items:center; padding:24px 0; gap:6px}
+#call h2 {font-size:clamp(23px,6vw,29px); font-weight:600; letter-spacing:-.03em; line-height:1.2}
+#call-detail {color:#bbccd5; min-height:21px; overflow-wrap:anywhere}
+#call #call-action {background:var(--signal); color:#101920; font-weight:600; margin-top:10px}
+.call-orb {
+  width:clamp(96px,20dvh,154px); aspect-ratio:1; color:var(--signal); display:flex; align-items:center;
+  justify-content:center; gap:4%; border-radius:50%; margin:0 auto 30px;
+  background:radial-gradient(circle at 50% 18%,color-mix(in srgb,var(--signal) 23%,transparent),#ffffff02);
+  border:1px solid color-mix(in srgb,var(--signal) 54%,transparent);
+  box-shadow:0 0 0 10px #ffffff04,0 0 0 22px #ffffff03,0 0 42px color-mix(in srgb,var(--signal) 12%,transparent)
+}
+.call-orb i {height:13%; width:4%; border-radius:9px; background:currentColor}
+.call-orb i:nth-child(2n) {height:25%; animation-delay:-.35s}
+.call-orb i:nth-child(3),.call-orb i:nth-child(5) {height:38%; animation-delay:-.17s}
+.call-orb i:nth-child(4) {height:51%; animation-delay:-.45s}
+@media (prefers-reduced-motion:no-preference) {
+  #call:is([data-mode=speaking],[data-mode=listen],[data-mode=work],[data-mode=loading]) i {
+    animation-name:call-pulse; animation-duration:1.2s; animation-iteration-count:infinite; animation-direction:alternate
+  }
+  #call[data-mode=speaking] i {animation-duration:.32s}
+}
+@keyframes call-pulse {to {transform:scaleY(.38)}}
+.call-caption {max-height:23dvh; overflow:auto; font-size:15px; text-align:left; line-height:1.5; overflow-wrap:anywhere}
+.call-caption div:not(:empty) {padding:8px 12px; border-left:2px solid #67e7c7}
+.call-caption #call-you {color:#b4c6cf; border-color:#627585}
+.call-pad {display:flex; justify-content:center; gap:14px; padding-block:16px 5px}
+#call .call-pad button {display:grid; justify-items:center; gap:7px; background:transparent; font-size:12px; flex:1; padding:4px}
+#call .call-pad svg {width:60px; height:60px; border-radius:50%; background:#ffffff1a; padding:16px}
+#call #call-end svg {background:#e54450}
+#call #call-mute[aria-pressed=true] svg {background:white; color:#172328}
+#call-mute[aria-pressed=false] .call-off {display:none}
+@media (max-width:520px) {
+  #call {width:100%; height:100dvh; margin:0; border:none; border-radius:0;
+    padding:calc(14px + env(safe-area-inset-top)) 18px calc(16px + env(safe-area-inset-bottom))}
+}
+@media (max-height:570px) {
+  #call {height:100dvh; padding:8px 18px}
+  .call-orb {display:none}
+  .call-center {padding:10px 0}
+  .call-destination {margin-top:2px}
+  .call-destination span {font-size:15px}
+  .call-pad {padding-top:4px}
+  #call .call-pad svg {width:44px; height:44px; padding:10px}
+}

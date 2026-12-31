@@ -28,6 +28,7 @@
 !assets/qrcode.js
 !assets/qrcode.LICENSE
 !desk/server.js
+!desk/voice.js
 !desk/desk.js
 !desk/protocol.js
 !desk/public/**
