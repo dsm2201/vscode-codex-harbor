@@ -21,12 +21,13 @@ const glyph=(d,title,action)=>{
   return b
 }
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();install=e})
-function start(device,focus){
+function start(device,focus,openEvent){
   if(!device||!navigator.serviceWorker)return
   registration=navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'})
     .then(()=>navigator.serviceWorker.ready).catch(()=>null)
   navigator.serviceWorker.addEventListener('message',e=>{
     if(e.data?.type==='openSlot'&&[0,1,2].includes(e.data.slot))focus(e.data.slot)
+    if(e.data?.type==='openEvent')openEvent?.(e.data.ref)
   })
   registration.then(r=>r?.pushManager?.getSubscription()).then(sub=>{push=!!sub}).catch(()=>{})
 }
@@ -155,6 +156,7 @@ function media(s,changed,toast){
   tray.hidden=true
   return {
     images:()=>attachments.slice(),busy:()=>!!mic||processing,
+    restore(images){attachments=images.slice();draw()},
     update(){
       camera.disabled=!s.state||s.busy||processing||attachments.length>=3
       voice.disabled=!s.state||s.busy

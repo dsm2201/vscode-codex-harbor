@@ -450,6 +450,14 @@ class Desk {
     }
     const host=this.hosts.get(p.host)
     if(!host)bad('Неизвестный компьютер.')
+    if(p.action==='overview'){
+      if(!host.spec.durable)bad('Для вкладок обновите Harbor на этом ПК.')
+      await host.bridge.open()
+      const {tabs,events,unsaved}=await host.bridge.call('handoff/overview',{},7000)
+      const title=t=>t.title||host.known.get(t.id)?.title||host.chats.get(t.id)?.meta.title
+      const label=t=>({...t,title:title(t)||'Чат · '+t.id.slice(-6)})
+      return {tabs:tabs.map(label),events:events.map(label),unsaved}
+    }
     if(p.action==='list')return host.list(p)
     if(p.action==='watch'){
       const chat=await host.chat(p.threadId)

@@ -103,6 +103,16 @@
             const next=JSON.stringify(m);
             if(last===next)return;
             last=next;hosts=m.hosts;by("notice").textContent="";
+            const rows=hosts.flatMap(h=>(h.events||[]).map(e=>({...e,h}))).sort((a,b)=>b.at-a.at);
+            by("inbox").hidden=!rows.length;
+            by("recent").replaceChildren(...rows.slice(0,100).map(e=>{
+                const t=e.h.rows.find(r=>r.id===e.id);
+                const label={question:"Запрос ответа",done:"Ответ готов",failed:"Ошибка"}[e.kind];
+                const b=element("button",[new Date(e.at).toLocaleString("ru-RU"),e.h.name,label,t?.title||"Чат недоступен"].join(" · "),"minor");
+                b.disabled=!t;
+                b.onclick=()=>send("open",{host:e.h.id,id:e.id});
+                return b;
+            }));
             history(m.history,m.historySize);render();
         }
         if(m?.type==="notice")by("notice").textContent=m.text;

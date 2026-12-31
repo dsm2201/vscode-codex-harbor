@@ -11,7 +11,7 @@ test("detached desktop process handles a lost pipe, restores approval and finish
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),"handoff-disconnect-"));
     const env={...process.env,HANDOFF_SESSION:"51",LOCALAPPDATA:dir,HANDOFF_PROFILE_HOME:"",HANDOFF_CODEX:process.execPath};
     fs.copyFileSync(require.resolve("../profiles/bin/rpc-lines"),path.join(dir,"rpcLines.js"));
-    for(const f of ["moveHost.js","moveFiles.js","moveHistory.js","remoteWorkspace.js","transport.js","skillRoutes.js","chatProjects.js","compaction.js","threadHistory.js","sessionUsage.js","continuity.js","model.js","ownerUpgrade.js","deskRuntime.js","deskActivity.js"])fs.copyFileSync(path.resolve(__dirname,"../lib",f),path.join(dir,f));
+    for(const f of ["moveHost.js","moveFiles.js","moveHistory.js","remoteWorkspace.js","transport.js","skillRoutes.js","chatProjects.js","compaction.js","threadHistory.js","sessionUsage.js","continuity.js","model.js","ownerUpgrade.js","deskFeed.js","deskRuntime.js","deskActivity.js"])fs.copyFileSync(path.resolve(__dirname,"../lib",f),path.join(dir,f));
     fs.writeFileSync(path.join(dir,"codexInstall.js"),[
         'const test={exe:process.execPath,identity:"fixture",version:"0.0.1",missing:[]};',
         'exports.inspect=exports.resolveCodex=()=>test; exports.cliVersion=async()=>"0.0.1";'

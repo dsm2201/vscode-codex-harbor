@@ -62,6 +62,24 @@ async function check({tls,send,run,click,resize,ready,until,shot,output,storage,
     assert.equal(bridge.calls.filter(c=>c.method==='turn/start').length,0)
     await run('(async()=>{const f=document.querySelector("input[type=file]"),d=new DataTransfer();d.items.add(new File([await (await fetch("/harbor-192.png")).blob()],"image.png",{type:"image/png"}));f.files=d.files;f.dispatchEvent(new Event("change"))})()')
     assert.ok(await until('!!document.querySelector(".phone-tray img")'))
+    const local=m.desk.hosts.get('m0')
+    local.spec.durable=true
+    const original=bridge.call.bind(bridge)
+    bridge.call=(method,args)=>method==='handoff/overview'?Promise.resolve({
+      tabs:[{id:'b',status:'working'},{id:'a',status:'idle'}],
+      events:[{id:'a',at:Date.now(),kind:'question'}]
+    }):method==='handoff/attach'?Promise.resolve({protocol:1}):original(method,args)
+    await click('.hd-card .ide-tabs')
+    assert.ok(await until('!!document.querySelector(".live-feed [data-event=working]")'))
+    await click('.live-feed [data-event=working]')
+    assert.ok(await until('!handoff.cards[0].field.disabled&&!handoff.cards[0].field.value'))
+    await click('.hd-card .ide-tabs')
+    await run('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Журнал событий").click()')
+    assert.ok(await until('!!document.querySelector(".live-feed [data-event=question]")'))
+    await click('.live-feed [data-event=question]')
+    assert.ok(await until('!handoff.cards[0].field.disabled&&handoff.cards[0].field.value==="Проверка звука"&&!!document.querySelector(".phone-tray img")'))
+    local.spec.durable=false
+    assert.equal(bridge.calls.filter(c=>c.method==='turn/start').length,0)
     await shot(output+'-phone',390,844)
     await click('.hd-card .hd-send')
     await pause(300)

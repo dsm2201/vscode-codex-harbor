@@ -314,6 +314,12 @@ dialog .thread small {display:block;white-space:nowrap;text-overflow:ellipsis;ov
 .indicator {display:inline-flex;align-items:center;gap:7px}
 dialog .option {text-align:left;white-space:normal}
 dialog .option small {display:block}
+#handoff-desk .thread-line .ide-tabs {margin-left:auto;color:var(--accent-hd);font-size:12px;padding:5px 7px;flex-shrink:0}
+#handoff-desk .thread-line:has(.ide-tabs) .thread-pick {min-width:0;max-width:calc(100% - 110px)}
+dialog .live-feed {max-height:62dvh}
+dialog .live-feed button {flex:none;border-left:3px solid var(--line-hd)}
+dialog .live-feed [data-event=working],dialog .live-feed [data-event=done] {border-left-color:var(--accent-hd)}
+dialog .live-feed [data-event=question],dialog .live-feed [data-event=failed] {border-left-color:var(--wait-hd)}
 dialog .path {font:13px/1.5 Consolas,monospace;overflow-wrap:anywhere;padding:10px;background:var(--fill-hd);border-radius:8px}
 #toast {position:fixed;bottom:15px;left:50%;transform:translateX(-50%);background:var(--ink-hd);color:var(--paper-hd);padding:9px 15px;border-radius:11px;font-size:13px;pointer-events:none;z-index:10;max-width:93vw}
 @container (max-height:360px) {

@@ -85,7 +85,7 @@ function rpcError(err) {
   const unsupported = err?.code === -32601 || /unknown (method|variant)|method not found|unsupported method|unrecognized method|обновите Harbor/i.test(text)
   if (unsupported) message = 'Фоновый процесс не поддерживает действие. Проверьте версии Harbor и Codex на обоих ПК.'
   else if (/locked|another (client|process|app)|already (open|in use)|writer|busy|ownership|in another/i.test(text)) {
-    message = 'Чат занят другим клиентом. Дождитесь ответа и закройте этот чат там либо добавьте сообщение в очередь.'
+    message = 'Codex пока занят. Проверьте текущий ответ и очередь. Окно можно оставить открытым.'
   } else if (/rate.?limit|quota|usage limit|429/i.test(text)) message = 'Достигнут лимит профиля Codex.'
   else if (!/timeout|timed out|connection reset|network|publickey|ssh\b|forbidden|pagination|cursor|page token|\b(403|50[0234])\b/i.test(text) &&
       (['login','revoked','expired'].includes(issue) || err?.code===401 || /\blogin required\b/i.test(text))) {

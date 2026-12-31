@@ -131,8 +131,12 @@ function serverFor(desk,dir=storage,mobile=null){
           return valid()?send(200,result):denied()
         }catch{return send(409,{error:'Web Push недоступен. Проверь разрешения, подключение и подписку.'})}
       }
-      if(p.action==='watch'&&device&&desk.hosts.has(p.host)&&typeof p.threadId==='string'&&p.threadId.length<=128)
-        mobile.push?.watch(device,p.slot,p.host,p.threadId)
+      if(p.action==='resolveEvent'){
+        if(!device||!mobile.push)return denied()
+        const row=await mobile.push.resolve(device,p.ref).catch(()=>null)
+        if(!valid())return denied()
+        return row&&desk.hosts.has(row.host)?send(200,row):send(404,{error:'Событие недоступно. Открой журнал на этом устройстве.'})
+      }
     }
     if(p.action==='close'){
       for(const h of desk.hosts.values())for(const c of h.chats.values()){
@@ -150,6 +154,8 @@ function serverFor(desk,dir=storage,mobile=null){
       else if(mobile&&p.action==='desktops')result=mobile.desktops()
       else result=await desk.perform(p,abort.signal)
       if(mobile&&!valid())return denied()
+      if(p.action==='watch'&&!abort.signal.aborted&&device&&desk.hosts.has(p.host)&&typeof p.threadId==='string'&&p.threadId.length<=128)
+        mobile.push?.watch(device,p.slot,p.host,p.threadId)
       send(200,mobile&&p.action==='bootstrap'?{...result,mobile:true,device,
         slots:device?mobile.push?.watches.get(device)?.map(s=>s&&({host:s.host,id:s.threadId})):undefined}:result)
     }

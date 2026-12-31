@@ -28,6 +28,7 @@ let device='',renewing
 let stopped=false,hosts=[],toastTimer,modalId=0,mobile=false
 let notifyOn=get('notifications',false)
 const drafts=new Map()
+const views=new Map()
 const showDevice=host=>hosts.find(h=>h.id===host)
 const slots=cards.map((c,i)=>{
   const query=s=>c.node.querySelector('.'+s)
@@ -88,7 +89,7 @@ async function call(action,args={},signal,again=true){
       if(submitted===session)await renew()
       // Only a read may be repeated after reauthentication. Preserve the draft
       // and leave all actions to the user if the previous result is uncertain.
-      if(['bootstrap','watch','older','list','activity','desktops','queueItems'].includes(action))
+      if(['bootstrap','watch','older','list','activity','desktops','queueItems','overview','resolveEvent'].includes(action))
         return call(action,args,signal,false)
       throw Error('Связь восстановлена. Проверь историю перед повтором действия.')
     }
@@ -114,7 +115,8 @@ function externalNotice(s,text){
   if(notifyOn&&window.Notification?.permission==='granted'&&(!document.hasFocus()||s.c.node.hidden)){
     try{
       const n=new Notification(chats[s.i].host+' · Codex Harbor',{body:text,tag:s.host+'-'+s.i,icon:'/icon.svg'})
-      n.onclick=()=>{window.focus();focus(s.i);n.close()}
+      const {host,id}=s
+      n.onclick=()=>{window.focus();showTarget({host,id},s,true);n.close()}
     }catch{}
   }
 }
@@ -255,6 +257,12 @@ function renderFeed(s,{first=false,prepend=false}={}){
   while(log.children.length>items.length)log.lastChild.remove()
   s.nodes=keep
   log.scrollTop=prepend?top+log.scrollHeight-height:follow?log.scrollHeight:top
+  if(first&&s.restoreView){
+    const saved=s.restoreView
+    s.restoreView=null
+    const anchor=keep.get(saved.anchor)?.node
+    if(!saved.pin)log.scrollTop=anchor?anchor.offsetTop-saved.delta:saved.top
+  }
   if(s.c.node.hidden){
     for(const k of Object.keys(s.c.positions)){
       if(s.c.positions[k]==='end')delete s.c.positions[k]
@@ -288,8 +296,17 @@ function draft(s){
     else sessionStorage.removeItem('desk.draft.'+key)
   }catch{}
 }
+function remember(s){
+  if(!s.id||!s.state)return
+  const {log,positions,pin}=s.c,key=stateKey(s.host,s.id)
+  const anchor=Array.from(log.children).find(n=>n.dataset.message&&n.getBoundingClientRect().bottom>log.getBoundingClientRect().top)
+  views.delete(key)
+  views.set(key,{positions,pin,top:log.scrollTop,anchor:anchor?.dataset.message,delta:anchor?.offsetTop-log.scrollTop,
+    extra:s.older,cursor:s.cursor,photos:s.media?.images()||[]})
+  if(views.size>12)views.delete(views.keys().next().value)
+}
 function select(s,host,id,title){
-  if(s.busy)return
+  if(s.busy||s.media?.busy())return toast('Дождись завершения отправки или ввода.')
   if(slots.some(other=>other!==s&&other.host===host&&other.id===id)){
     const other=slots.find(other=>other.host===host&&other.id===id)
     visit(other.i)
@@ -297,15 +314,22 @@ function select(s,host,id,title){
     return
   }
   draft(s)
+  remember(s)
   s.media?.clear()
   s.abort?.abort()
   const c=s.c
   Object.assign(s,{host,id,title,epoch:s.epoch+1,connected:false,state:null,cursor:null,version:null,
     error:'',problem:'',older:[],nodes:new Map(),abort:new AbortController()})
-  c.positions={}
+  const saved=views.get(stateKey(host,id))
+  c.positions=saved?.positions||{}
+  s.restoreView=saved
+  s.paging=false
+  c.pin=saved?.pin??true
+  if(saved?.extra.length)s.older=saved.extra
   c.log.replaceChildren(el('div','placeholder','Открываю историю…'))
   const key=(device?device+'.':'')+stateKey(host,id)
   c.field.value=drafts.get(key)||sessionStorage.getItem('desk.draft.'+key)||''
+  if(saved?.photos.length)s.media?.restore(saved.photos)
   label(s)
   persistSlots()
   watch(s,s.epoch)
@@ -338,7 +362,7 @@ async function watch(s,epoch){
           s.review=null
         }
         s.version=result.rev
-        if(first||!s.older.length)s.cursor=result.older
+        if(first||!s.older.length)s.cursor=first&&s.restoreView?.extra.length?s.restoreView.cursor:result.older
         s.connected=result.online
         s.error=s.connected?'':'Связь с компьютером прервана.'
         showDevice(s.host).online=s.connected
@@ -499,6 +523,65 @@ function review(s){
   }
   body.append(error,controls)
 }
+function showTarget(t,preferred,zoom=false){
+  const found=slots.find(s=>s.host===t.host&&s.id===t.id)
+  const s=found||preferred||slots.find(s=>s.host===t.host)||slots.find(s=>!s.busy&&!s.state?.pending.length)
+  if(!showDevice(t.host)||!s)return toast('Проверь доступ к компьютеру чата.')
+  if(!found&&(s.busy||s.media?.busy()))return toast('Заверши ввод и открой событие в журнале.')
+  if(dialog.open)dialog.close()
+  if(!found)select(s,t.host,t.id,t.title)
+  if(zoom)focus(s.i)
+  else visit(s.i)
+}
+async function openEvent(ref){
+  if(!device||!/^[a-f0-9]{32}$/.test(ref))return
+  try{showTarget(await call('resolveEvent',{ref}),null,true)}
+  catch(e){toast(e.message)}
+}
+function overview(s,events=false){
+  const active=modal(events?'Пока меня не было':'Вкладки VS Code')
+  const labels={done:'Ответ готов',failed:'Ошибка',question:'Ждёт ответа',working:'В работе',idle:'Открыт'}
+  const controls=row(btn(events?'Вкладки VS Code':'Журнал событий',()=>overview(s,!events)),
+    btn('Все чаты',()=>picker(s)),btn('Обновить',()=>overview(s,events)))
+  const results=el('div','threads live-feed'),status=el('small','muted','Проверяю компьютеры…')
+  body.append(controls,status,results)
+  const rows=new Map(),errors=new Map()
+  function paint(){
+    const entries=[...rows.values()].flat()
+    if(events)entries.sort((a,b)=>b.at-a.at)
+    else entries.sort((a,b)=>Number(b.host===s.host)-Number(a.host===s.host))
+    const info=entries.length?(events?'Последние семь дней':'Открытые чаты по компьютерам'):(events?'Новых событий нет':'Нет открытых вкладок')
+    status.textContent=[info,...errors.values()].join(' · ')
+    const pos=results.scrollTop
+    results.replaceChildren(...entries.map(t=>{
+      const b=btn('',()=>showTarget(t,s),'thread')
+      b.dataset.event=t.kind||t.status
+      if(!events&&s.id===t.id&&s.host===t.host)b.classList.add('picked')
+      const time=events?new Date(t.at).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):''
+      b.append(el('strong','',t.title),el('small','',[showDevice(t.host).name,labels[t.kind||t.status],time].filter(Boolean).join(' · ')))
+      return b
+    }))
+    results.scrollTop=pos
+  }
+  for(const h of hosts)void (async()=>{
+    let prev
+    while(active()){
+      try{
+        const r=await call('overview',{host:h.id})
+        if(!active())return
+        const data=r[events?'events':'tabs'],stamp=JSON.stringify(data)
+        const restored=errors.delete(h.id)
+        if(r.unsaved)errors.set(h.id,h.name+' · журнал в памяти')
+        if(stamp!==prev||restored){
+          prev=stamp
+          rows.set(h.id,data.map(t=>({...t,host:h.id})))
+          paint()
+        }
+      }catch(e){if(active()){errors.set(h.id,h.name+' · '+e.message);paint()}return}
+      await remaining(5000)
+    }
+  })()
+}
 function picker(s,create=false,initialHost){
   if(s.busy)return
   const active=modal(create?'Новый чат в проекте':'Открыть чат в карточке')
@@ -509,6 +592,7 @@ function picker(s,create=false,initialHost){
   search.placeholder='Поиск по названию чата'
   const note=el('p','muted',create?'Проект и папка берутся с выбранного компьютера. Режим записи в рабочую папку с запросом разрешений.':'Выберите компьютер и диалог. При открытии задачи не запускаются.')
   const controls=row(btn(create?'К чатам':'Новый чат',()=>picker(s,!create,selected)),btn('Обновить',()=>load(false,true)))
+  if(mobile&&!create)body.append(row(btn('Вкладки VS Code',()=>overview(s)),btn('Журнал событий',()=>overview(s,true))))
   body.append(tabs,search,note,results,controls)
   const seen=new Set()
   let cursor
@@ -637,6 +721,7 @@ async function screenView(h){
 }
 function preferences(){
   const active=modal('Компьютеры и настройки')
+  if(mobile)body.append(row(btn('Пока меня не было',()=>overview(slots[0],true)),btn('Вкладки VS Code',()=>overview(slots[0]))))
   const details=new Map()
   for(const h of hosts){
     const line=el('div','row spread')
@@ -705,7 +790,12 @@ function preferences(){
 }
 function wire(s){
   const {c,query}=s
-  if(mobile)s.media=phone.media(s,()=>{draft(s);label(s)},toast)
+  if(mobile){
+    s.media=phone.media(s,()=>{draft(s);label(s)},toast)
+    const tabs=btn('Вкладки',()=>overview(s),'ide-tabs')
+    tabs.title='Вкладки VS Code и журнал событий'
+    query('new-thread').before(tabs)
+  }
   query('thread-pick').onclick=()=>picker(s)
   query('new-thread').onclick=()=>picker(s,true)
   c.field.oninput=()=>{draft(s);label(s)}
@@ -740,7 +830,8 @@ async function init(){
   let selected
   const slot=/^slot-[0-2]$/.test(grant)?Number(grant.at(-1)):null
   if(grant)history.replaceState(null,'','/')
-  if(grant&&slot===null){
+  const event=/^event-([a-f0-9]{32})$/.exec(grant)?.[1]
+  if(grant&&slot===null&&!event){
     if(location.protocol==='https:')$('#gate p').textContent='Подключаюсь. Если Harbor запросит подтверждение, сверь имя устройства на основном ПК.'
     const info=await call('unlock',{grant})
     setSession(info)
@@ -752,7 +843,7 @@ async function init(){
   hosts=info.hosts
   mobile=!!info.mobile
   device=info.device||''
-  if(mobile)phone.start(device,focus)
+  if(mobile)phone.start(device,focus,openEvent)
   $('#gate').hidden=true
   $('#handoff-desk').hidden=false
   $('#settings').onclick=$('#devices').onclick=preferences
@@ -767,7 +858,8 @@ async function init(){
     const known=pin?.id&&showDevice(pin.host)
     connect(s,known||sorted[i],known?pin:null)
   })
-  if(slot!==null)focus(slot)
+  if(event)void openEvent(event)
+  else if(slot!==null)focus(slot)
   else if(first>=0&&first<slots.length)requestAnimationFrame(()=>visit(first))
   activity()
 }

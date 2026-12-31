@@ -17,19 +17,22 @@ self.addEventListener('push',event=>{
   const text={done:'Ответ готов',failed:'Задание завершилось с ошибкой',question:'Codex ждёт ответа',test:'Уведомления включены'}
   if(!Object.hasOwn(text,data?.kind))return
   const slot=[0,1,2].includes(data.slot)?data.slot:null
+  const ref=typeof data.event==='string'&&/^[a-f0-9]{32}$/.test(data.event)?data.event:null
   event.waitUntil(self.registration.showNotification('Codex Harbor',{
-    body:text[data.kind],icon:'/harbor-192.png',tag:'harbor-'+(slot??'test'),data:{slot}
+    body:text[data.kind],icon:'/harbor-192.png',tag:'harbor-'+(ref??slot??'test'),data:{slot,ref}
   }))
 })
 self.addEventListener('notificationclick',event=>{
   event.notification.close()
   const slot=event.notification.data?.slot
+  const ref=event.notification.data?.ref
+  const exact=typeof ref==='string'&&/^[a-f0-9]{32}$/.test(ref)
   event.waitUntil((async()=>{
     const windows=await self.clients.matchAll({type:'window'})
     if(windows.length){
-      windows[0].postMessage({type:'openSlot',slot})
+      windows[0].postMessage(exact?{type:'openEvent',ref}:{type:'openSlot',slot})
       return windows[0].focus()
     }
-    return self.clients.openWindow([0,1,2].includes(slot)?'/#slot-'+slot:'/')
+    return self.clients.openWindow(exact?'/#event-'+ref:[0,1,2].includes(slot)?'/#slot-'+slot:'/')
   })())
 })
