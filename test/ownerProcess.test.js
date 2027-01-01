@@ -6,7 +6,7 @@ const {createInterface}=require("node:readline");
 const {once}=require("node:events");
 const {location}=require("../lib/deskHost");
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const ownerFiles=["moveHost","moveFiles","moveHistory","remoteWorkspace","transport","model","skillRoutes","chatProjects",
+const ownerFiles=["moveHost","moveFiles","moveHistory","remoteWorkspace","transport","model","skillRoutes","chatProjects","chatDirectory",
     "compaction","threadHistory","sessionUsage","continuity","deskActivity","ownerUpgrade","deskRuntime",
     "exchange","outcomes","deskFeed","deskVoice","callLog"];
 test("detached desktop process handles a lost pipe, restores approval and finishes without a duplicate",
