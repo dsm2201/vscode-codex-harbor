@@ -5,6 +5,9 @@ const opts={stdio:"inherit",cwd,windowsHide:true};
 const vsce=process.env.VSCE_JS ||require.resolve("@vscode/vsce/vsce");
 fs.mkdirSync(path.join(cwd,"assets"),{recursive:true});
 fs.mkdirSync(path.join(cwd,"release"),{recursive:true});
+// Even old versions copy lib/ in full when staging the next background server.
+require("esbuild").buildSync({entryPoints:[path.join(cwd,"lib/skillReader.js")],bundle:true,
+    platform:"node",target:"node20",format:"cjs",outfile:path.join(cwd,"lib/skillReaderBundle.js")});
 require("esbuild").buildSync({entryPoints:[require.resolve("@block65/webcrypto-web-push")],bundle:true,
     platform:"node",target:"node20",format:"cjs",outfile:path.join(cwd,"lib/pushBundle.js")});
 fs.writeFileSync(path.join(cwd,"lib/pushBundle.LICENSE"),[

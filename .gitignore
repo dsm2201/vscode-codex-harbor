@@ -5,6 +5,7 @@
 /node_modules/
 /lib/ws/
 /lib/pushBundle.js
+/lib/skillReaderBundle.js
 /lib/pushBundle.LICENSE
 /release/
 .vscode/

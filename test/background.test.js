@@ -144,6 +144,27 @@ test("the cloud upgrade replaces only the registered tray after work ends and do
     assert.equal(await b.replace(root,c,next,()=>true,launch),false);
     assert.deepEqual(launches,[[root,["replace"],v]]);
 });
+test("a stopped or newly busy server cannot be replaced after background disk checks, and racing clients start it once",async t=>{
+    const {root,c}=fixture(t),v="99.0.0",source=path.join(root,"next"),next={v,source};
+    for(const f of ["lib/deskHost.js","lib/standalone.js","lib/background.js","lib/mobileWorkers.js","desk/server.js","profiles/bin/rpc-lines.js",
+        "assets/HarborTray.exe","assets/harbor.png","assets/HandoffView.exe","assets/HandoffRelay.exe"])save(path.join(source,f),{});
+    save(path.join(source,"package.json"),{publisher:"dsm2201",name:"codex-handoff",version:v});
+    const launches=[],launch=(...args)=>launches.push(args);
+    let idle=true;
+    const waiting=b.replace(root,c,next,()=>idle,launch);
+    idle=false;
+    assert.equal(await waiting,false);
+    assert.equal(b.config(root).id,c.id);
+    const stopped=b.replace(root,c,next,()=>true,launch);
+    save(b.file(root,"stopped"),true);
+    assert.equal(await stopped,false);
+    assert.equal(launches.length,0);
+    fs.unlinkSync(b.file(root,"stopped"));
+    const race=await Promise.all([1,2].map(()=>b.replace(root,c,next,()=>true,launch)));
+    assert.deepEqual(race.sort(),[false,true]);
+    assert.equal(launches.length,1);
+    assert.equal(b.config(root).version,v);
+});
 test("the staged helper round-trips a disposable device record with Windows user protection",{skip:process.platform!=="win32"||!fs.existsSync(path.resolve(__dirname,"../assets/HarborTray.exe"))},async t=>{
     const {root}=fixture(t);
     const source=path.resolve(__dirname,"..");
@@ -155,7 +176,10 @@ test("the staged helper round-trips a disposable device record with Windows user
     const requireStage=require("node:module").createRequire(path.join(staged,"package.json"));
     for(const piece of ["office","officeAdvisor","advisorRunner","modelPolicy","knowledgeVault","knowledgeMap","specialistCard"])
         assert.ok(requireStage("./lib/"+piece));
-    for(const piece of ["store","preferences","knowledge","native"])assert.ok(requireStage("./skills/lib/"+piece));
+    if(fs.existsSync(path.join(source,"lib/skillReaderBundle.js"))){
+        assert.equal(fs.existsSync(path.join(staged,"skills")),false);
+        assert.equal(typeof requireStage("./lib/skillReaderBundle").createStore,"function");
+    }
     assert.deepEqual(requireStage("./lib/knowledgeSource").sources(root),[]);
     assert.match(requireStage("./lib/knowledgeMap").files()["main.js"],/HarborMapPlugin/);
     const vault=new b.Vault(root,b.tray(root)),key="harbor.webPush."+id;
