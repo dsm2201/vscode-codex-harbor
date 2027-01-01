@@ -107,7 +107,14 @@ Unsupported files, links, duplicate locations, missing resources and suspected c
 
 ## Storage
 
-Open **Computers → Storage** to inspect a configured PC. Harbor uses existing SSH connections and Node.js. The view shows disk space, logical sizes before compression and the six largest chat files. Titles come from the session index. Daily samples store dates and aggregate sizes only. The 7 and 30 day comparisons need a sample from the corresponding day.
+Open **Computers → Storage** to inspect a configured PC. Harbor uses existing SSH connections and Node.js. The view shows disk space, logical sizes before compression and the six largest chat files. Titles come from the session index.
+
+System drives of at least 100 GiB start with a 50 GiB free space target. Smaller drives start with the target off. Save a whole number of GiB per PC. Zero disables target alerts while keeping the percentage thresholds active.
+
+- **Size and growth** shows free space and folder changes over 1, 7 and 30 days when corresponding samples exist. Daily checks cover Codex, VS Code, application folders, AppData and selected local user folders. The history stores dates, numeric measurements and hashed folder identifiers. A detailed view sends app directory labels and sizes to the configured viewer. It highlights up to 60 large or growing folders in addition to the editor and Codex. It skips linked directories and Windows system folders, flags limited scans and lets you refresh today's sample.
+- **Suggestions** estimates the size of specific browser, npm and pip caches for manual review separately from eligible installers on the system drive. Compression and later downloads can change the result.
+- **Apps** lists folder sizes including app data. Use [Windows Settings](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings) on the selected PC if Move is available or use the application's own tools. Settings buttons only open on the local PC. Harbor never relocates installed programs, profiles or projects.
+- **Protection** covers separate installer and history moves. Update all participating PCs first. The fixed `Code/CachedExtensionVSIXs` folder must contain only recognized installers without links or subfolders. Follow the same backup, verification and rollback steps as for chat history. Check the editor before releasing the original copy. Installed extensions stay in place. Two partitions of a single device share the risk of disk failure.
 
 While the extension or trusted mobile service is active, Harbor checks free space about every ten minutes. Warnings begin below 15% free and become critical below 10%. Trusted phones with notifications enabled receive a generic alert without private names or paths. Automatic cleanup is off by default. When enabled it removes only downloaded extension installers over 30 days old from `Code/CachedExtensionVSIXs`.
 

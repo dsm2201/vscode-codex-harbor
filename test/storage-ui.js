@@ -32,7 +32,14 @@ const report=(i)=>({
     top:["Проект интерфейса","Резервное копирование","Настройка рабочего места","Восстановление чата","Сборка приложения","Проверка уведомлений"]
         .map((title,i)=>({title,archive:i===0||i===3,size:[1.78,.11,.08,.07,.058,.02][i]*gb})),
     groups:{active:.3*gb,archive:1.85*gb,codex:1.31*gb,extensions:2.33*gb,web:1.41*gb,packages:.57*gb,editor:.29*gb},
-    week:.29*gb,month:null,total:8.06*gb,eligible:1.85*gb,allocationOK:true,cleanable:32*1024**2
+    week:.29*gb,month:null,total:8.06*gb,eligible:1.85*gb,allocationOK:true,cleanable:32*1024**2,
+    goal:50*gb,daily:3900,spaceChanges:[-0.8*gb,-gb,null],installerMove:{source:"C:",movable:true},survey:{at:Date.UTC(2026,1,7,9),rows:[
+        {label:"Google",scope:"local",size:2*gb,cache:gb/2,kind:"browser",growth:[1024,gb,null]},
+        {label:"pip",scope:"local",size:gb/4,cache:gb/5,kind:"pip",growth:[null,null,null]},
+        {label:"Media editor",scope:"programs",size:8*gb,cache:0,kind:"app",growth:[0,0,null]},
+        {label:"<img src=x onerror=alert(1)>",scope:"programs",size:gb,cache:0,kind:"protected",growth:[null,null,null]},
+        {label:"Downloads",scope:"home",size:gb,cache:0,kind:"personal",growth:[gb/2,gb/2,null]}
+    ]}
 });
 async function check(){
     const {targetId}=await send("Target.createTarget",{url:"about:blank"});
@@ -68,13 +75,44 @@ async function check(){
         fs.writeFileSync(path.join(out,name+".png"),Buffer.from(data,"base64"));
     };
     await capture("storage");
+    const click=key=>run("document.querySelector('[data-section="+key+"]').click()");
+    assert.ok(await run("document.querySelector('.reserve').innerText.includes('39,6')"));
+    assert.equal(await run("document.querySelector('.goalInput').value"),"50");
+    assert.equal(await run("document.querySelector('[data-storage=windowsStorage]')"),null);
+    await click("installed");
+    assert.equal(await run("document.querySelectorAll('.surveyItem').length"),2);
+    assert.equal(await run("document.querySelector('.surveyItem img')"),null);
+    assert.equal(await run("document.querySelector('[data-storage=apps]')"),null);
+    await click("trend");
+    await run("const pick=document.querySelector('.folderSort');pick.value='0';pick.dispatchEvent(new Event('change',{bubbles:true}))");
+    assert.equal(await run("document.querySelector('.surveyItem b').innerText"),"Downloads");
+    await capture("growth");
+    await click("guard");
+    assert.match(await run("document.querySelector('.review').innerText"),/SHA-256/);
+    await click("advice");
+    await run("const input=document.querySelector('.goalInput');input.value='144';input.dispatchEvent(new Event('input'))");
+    assert.equal(await run("document.querySelector('[data-storage=goal]').disabled"),true);
+    assert.deepEqual(await run("input.value=40;input.dispatchEvent(new Event('input'));document.querySelector('[data-storage=goal]').click();sent.at(-1)"),
+        {id:"studio",op:"goal",action:"storage",gib:40});
+    await update({id:"studio",op:"goal",view:{...report(1),goal:40*gb}});
+    assert.equal(await run("document.querySelector('.goalInput').value"),"40");
+    await run("document.querySelector('[data-host=local]').click()");
+    await click("installed");
+    assert.deepEqual(await run("document.querySelector('[data-storage=apps]').click();sent.at(-1)"),{id:"local",op:"apps",action:"storage"});
+    await update({id:"local",cancelled:true});
+    await run("document.querySelector('[data-host=studio]').click()");
     await viewport(380,940);await capture("narrow");
+    await click("trend");await capture("narrow-growth");
+    await click("installed");await capture("narrow-apps");
+    await run("window.dispatchEvent(new MessageEvent('message',{data:{kind:'render',lang:'en',strings:{},summary:{issues:[],total:0},notices:[],targets:[],rows:[]}}))");
+    assert.match(await run("document.querySelector('.review').innerText"),/Moving apps/);
     assert.deepEqual(await run("document.querySelector('[data-storage=compress]').click(); sent.at(-1)"),{action:"storage",op:"compress",id:"studio"});
     await update({id:"studio",cancelled:true});
     const v=report(1);v.top[0].title="<img src=x onerror=alert(1)>";
     v.writers={count:4,editor:true,codex:true,clients:2};
     await update({id:"studio",view:v});
     assert.equal(await run("document.querySelector('[data-storage=move]').disabled"),true);
+    assert.equal(await run("document.querySelector('[data-storage=movePackages]').disabled"),true);
     assert.equal(await run("document.querySelector('[data-storage=compress]').disabled"),false);
     assert.equal(await run("document.querySelector('.chatSize img')"),null);
     assert.equal(await run("document.querySelector('#healthTab').click(); document.querySelector('#storage').hidden"),true);

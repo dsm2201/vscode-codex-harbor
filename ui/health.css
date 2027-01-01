@@ -108,4 +108,26 @@ li{margin:5px 0}
 .diskOp .buttons{max-width:100%}
 .driveChoice{font:inherit;border:1px solid var(--line);border-radius:6px;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);padding:7px;max-width:100%}
 .driveChoice:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:1px}
+.reserve{display:grid;gap:12px;padding:14px 16px;background:var(--wash);border-radius:8px}
+.reserve h3{margin:0 0 3px}
+.reserve>.sub,.review .sub{font-size:12px}
+.goalLabel{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.goalInput{width:80px;padding:6px;border:1px solid var(--line);border-radius:6px;font:inherit;color:var(--vscode-input-foreground);background:var(--vscode-input-background,var(--vscode-dropdown-background))}
+.goalInput:invalid{border-color:var(--vscode-errorForeground)}
+.review{margin:24px 0 12px}
+#storage .review h2{margin:0}
+.reviewTabs{display:flex;gap:4px;flex-wrap:wrap;margin:14px 0 10px}
+#storage .reviewTabs button{border-color:transparent;font-weight:600;color:var(--muted)}
+#storage .reviewTabs button[aria-pressed=true]{color:var(--aqua);background:var(--tint)}
+.review .diskOp{padding:10px 0}
+.review .diskOp p,.review .diskHint{margin:4px 0 8px}
+.review .diskMetrics{margin:12px 0}
+.review .buttons{justify-content:flex-end}
+.surveyRows{margin-top:8px;max-height:360px;overflow:auto;scrollbar-gutter:stable}
+.surveyItem{display:grid;grid-template-columns:minmax(0,1fr) minmax(63px,auto) minmax(76px,auto);align-items:center;gap:12px;padding:9px 5px}
+.surveyItem small{display:block}
+.surveyItem b{font-weight:550}
+.surveyItem+.surveyItem{border-top:1px solid var(--line)}
+.surveyItem .gain{color:var(--amber,#ecb356)}
+@media(max-width:500px){.reviewTabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.surveyItem{gap:4px}.reserve{padding:12px}.review .diskMetrics{grid-template-columns:1fr}.review .diskMetric{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}}
 @media(max-width:700px){.diskColumns{grid-template-columns:1fr;gap:18px}.diskHosts{gap:7px}.diskRow{grid-template-columns:minmax(0,1.8fr) minmax(26px,1fr) 70px;gap:8px}}

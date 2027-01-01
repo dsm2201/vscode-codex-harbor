@@ -235,3 +235,266 @@ test("storage actions require a plan, confirmation and the same configured remot
         await c.handle(action);assert.equal(calls.length,2);
     }finally{c.dispose();}
 });
+
+const GiB=1024**3;
+const journal=f=>path.join(f.home,".codex-harbor-storage/storage.json");
+function setSpace(f,free=23,total=112){
+    f.platform.space=()=>({total:total*GiB,free:free*GiB});
+    const old=f.platform.volumes;
+    f.platform.volumes=()=>({sid:"test",drives:old().drives.map(d=>({...d,...f.platform.space()}))});
+}
+function seed(dir,name,size=4096){
+    const file=path.join(dir,name);
+    fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,Buffer.alloc(size));
+    return file;
+}
+function addPackage(f,name="example.package-1.0.0-win32-x64"){
+    const file=path.join(f.packages,name);
+    fs.writeFileSync(file,Buffer.concat([Buffer.from("PK\u0003\u0004"),Buffer.alloc(64)]));
+    return file;
+}
+test("reserve is per PC, goal-only alert precedes percent warnings and accepts zero",t=>{
+    const f=fixture(t);
+    assert.equal(f.scan().goal,0);
+    setSpace(f);
+    const v=f.scan();assert.equal(v.goal,50*GiB);
+    assert.equal(alerts([f.run("monitor")])[0].level,0.5);
+    assert.deepEqual([.2,.12,.07].map(p=>level(p*100,100,50)),[0.5,1,2]);
+    assert.equal(level(50,100,50),0);assert.equal(level(60,100,200),0);
+    for(const gib of [-1,113,2.5,"20",null])assert.equal(f.run("goal",{gib,ticket:v.tickets.settings}).error,"state");
+    assert.equal(f.run("goal",{gib:25,ticket:v.tickets.settings}).goal,25*GiB);
+    assert.equal(f.run("goal",{gib:20,ticket:v.tickets.settings}).error,"changed");
+    assert.equal(f.act("goal","settings",{gib:0}).goal,0);
+    assert.deepEqual(alerts([f.run("monitor")]),[]);
+    assert.equal(f.scan().goal,0);
+});
+test("daily metadata samples measure app folders, separate actual caches and never persist names",t=>{
+    const f=fixture(t),local=f.env.local=path.join(f.home,"local");
+    const apps=path.join(f.home,"Apps");f.env.programs=[apps];
+    const chrome=seed(local,"Google/Chrome/User Data/Profile 3/Cache/Cache_Data/data");
+    seed(local,"Google/Chrome/User Data/Profile 3/Network/Cookies");
+    seed(local,"Google/Chrome/User Data/Profile 3/Service Worker/CacheStorage/data");
+    seed(local,"pip/cache/http-v2/abc");seed(local,"pip/important.cfg");
+    seed(local,"npm-cache/_cacache/data");seed(local,"npm-cache/_npx/package/exe");
+    seed(f.env.roaming,"npm/node_modules/@openai/codex.exe");
+    seed(local,"Programs/App Suite/program.exe");
+    seed(f.home,"Downloads/personal photos/file.jpg");
+    seed(apps,"My Tool/Program.exe");seed(apps,"Work/PROJECT_CONTEXT.md");
+    const file=seed(apps,"Work/database.db");
+    const by=(v,label)=>v.survey.rows.find(r=>r.label===label);
+    const a=f.scan();
+    assert.equal(by(a,"My Tool").kind,"app");assert.equal(by(a,"Work").kind,"protected");
+    assert.equal(by(a,"npm").kind,"protected");assert.equal(by(a,"npm").cache,0);
+    assert.equal(by(a,"npm-cache").cache,4096);assert.equal(by(a,"pip").cache,4096);
+    assert.equal(by(a,"Google").cache,4096);assert.equal(by(a,"Google").size,3*4096);
+    assert.equal(by(a,"Downloads").kind,"personal");
+    assert.equal(by(a,"App Suite").scope,"userApps");
+    assert.equal(by(a,"Programs"),undefined);
+    assert.equal(by(a,"Code"),undefined);
+    assert.deepEqual(by(a,"Google").growth,[null,null,null]);
+    assert.doesNotMatch(JSON.stringify(a.survey),/personal photos|file\.jpg|database\.db|Cookies|\.exe|User Data|private data/);
+    fs.appendFileSync(chrome,"extra");
+    f.run("monitor");
+    assert.equal(by(f.scan(),"Google").cache,4096);
+    assert.equal(by(f.run("survey"),"Google").cache,4101);
+    f.env.now+=day;fs.appendFileSync(chrome,"1234");fs.appendFileSync(f.log,"1");
+    assert.equal(f.run("monitor").disks.length,1);
+    const b=f.scan();
+    assert.deepEqual(by(b,"Google").growth,[4,null,null]);
+    assert.equal(b.daily,1);assert.deepEqual(b.changes.active,[1,null,null]);
+    f.env.now+=6*day;fs.truncateSync(chrome,4095);
+    assert.deepEqual(by(f.scan(),"Google").growth,[null,-6,null]);
+    f.env.now+=23*day;
+    assert.deepEqual(by(f.scan(),"Google").growth,[null,null,-6]);
+    assert.doesNotMatch(fs.readFileSync(journal(f),"utf8"),/My Tool|Google|Chrome|database|file.jpg|@openai|App Suite|personal photos|User Data/);
+    assert.equal(f.run("clean",{ticket:f.scan().tickets.clean,path:file}).error,"changed");
+    assert.equal(fs.statSync(file).size,4096);
+    f.env.now+=33*day;f.run("monitor");
+    assert.equal(JSON.parse(fs.readFileSync(journal(f))).survey.length,1);
+});
+test("survey stops at its budget, excludes incomplete samples and never follows cross-folder links",t=>{
+    const f=fixture(t),local=f.env.local=path.join(f.home,"local");
+    const a=seed(local,"pip/cache/wheels/cache");
+    fs.linkSync(a,path.join(local,"pip/cache/wheels/other"));
+    if(windows)fs.symlinkSync(f.archive,path.join(local,"pip/cache/wheels/redirect"),"junction");
+    f.env.surveyLimit=2;
+    const v=f.scan();assert.equal(v.survey.partial,true);assert.equal(v.survey.rows[0].incomplete,true);
+    f.env.now+=day;delete f.env.surveyLimit;
+    const row=f.scan().survey.rows[0];
+    assert.equal(row.size,4096);assert.equal(row.cache,0);assert.deepEqual(row.growth,[null,null,null]);
+});
+test("old aggregate samples survive upgrade and the serialized SSH worker includes the survey",t=>{
+    const f=fixture(t),d=Math.floor(f.env.now/day);
+    f.scan();
+    fs.writeFileSync(journal(f),JSON.stringify({days:[{date:d-1,total:42}],sampled:d,compressed:{},other:{value:1}}));
+    f.run("monitor");
+    const j=JSON.parse(fs.readFileSync(journal(f),"utf8"));
+    assert.equal(j.other.value,1);assert.equal(j.survey.length,1);
+    const a=f.scan();assert.equal(a.daily,a.total-42);assert.equal(a.changes.archive[0],null);
+    const {program}=require("../lib/storage"),vm=require("node:vm");
+    const script=program({op:"scan"}).replace('windowsStorage,storageFiles)));','windowsStorage,storageFiles,fixtureEnv)));');
+    let view;
+    assert.ok(script.includes("storageFiles,fixtureEnv"));
+    vm.runInNewContext(script,{process:{env:{}},require,Buffer,fixtureEnv:f.env,console:{log:s=>{view=JSON.parse(s);}}});
+    assert.ok(view.survey);assert.equal(view.total,a.total);
+});
+test("cache move is an independent transaction and retains new installers on return",{skip:!windows},t=>{
+    const f=fixture(t),file=addPackage(f);
+    const original=fs.readFileSync(file),target=seed(f.home,".vscode/extensions/demo/extension.js");
+    const profile=seed(f.env.roaming,"Code/User/globalStorage/secret.data");
+    const v=f.act("move","move");assert.equal(v.phase,"mounted");
+    const live=fs.realpathSync.native(f.active);
+    const a=f.act("movePackages","installers",{path:f.web});
+    assert.equal(a.installerMove.phase,"mounted");assert.equal(a.installerMove.source,"E:");
+    assert.equal(a.phase,"mounted");assert.equal(a.installerMove.parked,original.length);
+    assert.equal(fs.lstatSync(f.packages).isSymbolicLink(),true);
+    assert.ok(fs.readFileSync(file).equals(original));
+    assert.equal(a.groups.packages,original.length);
+    assert.equal(f.run("monitor").disks.length,2);
+    const newer=addPackage(f,"sample.update-23.1.1");
+    assert.equal(f.act("finalizePackages").installerMove.released,true);
+    assert.ok(fs.existsSync(newer));assert.ok(fs.existsSync(file));
+    const b=f.act("rollbackPackages");
+    assert.equal(b.installerMove.phase,"");assert.equal(b.phase,"mounted");
+    assert.equal(fs.lstatSync(f.packages).isSymbolicLink(),false);
+    assert.equal(fs.realpathSync.native(f.active),live);
+    assert.ok(fs.existsSync(newer));assert.ok(fs.existsSync(profile));assert.ok(fs.existsSync(target));
+    assert.equal(f.act("rollback").phase,"");
+});
+test("cache approval expires on a changed file list, blocked writers and foreign files cannot move",t=>{
+    const f=fixture(t);addPackage(f);
+    const a=f.scan();assert.ok(a.installerMove.movable);
+    seed(f.packages,"AGENTS.md");
+    assert.equal(f.run("movePackages",{ticket:a.tickets.installers}).error,"changed");
+    assert.equal(f.act("movePackages","installers").error,"unsafe");
+    assert.equal(fs.lstatSync(f.packages).isSymbolicLink(),false);
+    const b=fixture(t);addPackage(b);b.platform.idle=()=>false;
+    assert.equal(b.act("movePackages","installers").error,"busy");
+});
+test("tampered installer backup blocks release and a lost mount does not mask chat status",{skip:!windows},t=>{
+    const f=fixture(t),file=addPackage(f);
+    const a=f.act("movePackages","installers");assert.equal(a.installerMove.phase,"mounted");
+    const live=fs.realpathSync.native(f.packages);
+    const backup=path.join(live,"../../backup","CachedExtensionVSIXs",path.basename(file));
+    fs.appendFileSync(backup,"tamper");
+    assert.equal(f.act("finalizePackages").error,"verify");
+    fs.unlinkSync(f.packages);
+    fs.symlinkSync(f.archive,f.packages,"junction");
+    const broken=f.scan();
+    assert.ok(broken.packageIssue);assert.equal(broken.unavailable,"");
+    assert.equal(broken.cleanable,0);assert.equal(broken.installerMove.released,false);
+    assert.equal(f.act("rollbackPackages").error,"unsafe");
+    assert.ok(fs.existsSync(f.file));
+});
+test("remote app controls cannot open the local Settings app or pass an untrusted address",async t=>{
+    const {createStoragePanel,plan}=require("../lib/storagePanel");
+    const sent=[],uris=[],calls=[];
+    const panel={webview:{postMessage:m=>sent.push(m)}};
+    const specs=[false,true].map(local=>({local,id:String(local),name:"Test",storage:async q=>{
+        calls.push(q);return {system:"C:",tickets:{settings:"ok"},drives:[{drive:"C:",total:100*GiB}]};
+    }}));
+    const fake={workspace:{isTrusted:true},window:{},env:{openExternal:u=>uris.push(u)},Uri:{parse:x=>x}};
+    const ctx={globalStorageUri:{fsPath:"test-only"}};
+    const c=createStoragePanel(fake,ctx,()=>panel,()=>{},()=>specs);
+    t.after(()=>c.dispose());
+    await c.handle({op:"scan"});
+    await c.handle({id:"false",op:"apps",url:"arbitrary"});
+    assert.deepEqual(uris,[]);
+    await c.handle({id:"true",op:"apps",url:"arbitrary"});
+    assert.deepEqual(uris,windows?["ms-settings:appsfeatures"]:[]);
+    await c.handle({id:"false",op:"goal",gib:50,ticket:"fake",path:"other"});
+    assert.deepEqual(calls.at(-1),{op:"goal",gib:50,ticket:"ok"});
+    assert.equal(plan({tickets:{},installerMove:{movable:true},target:"E:"},{op:"movePackages"},true),undefined);
+});
+
+test("real worker reads only fixture names and stabilizes storage settings in a disposable Windows profile",{skip:!windows},t=>{
+    const f=fixture(t),local=path.join(f.home,"local"),apps=path.join(f.home,"programs");
+    seed(local,"pip/cache/http-v2/a");seed(apps,"Test Editor/asset");
+    const {program}=require("../lib/storage"),{execFileSync}=require("node:child_process");
+    const env={SystemRoot:process.env.SystemRoot,TEMP:os.tmpdir(),TMP:os.tmpdir(),PATH:process.env.PATH,
+        USERPROFILE:f.home,APPDATA:f.env.roaming,LOCALAPPDATA:local,ProgramW6432:apps,ProgramFiles:apps,"ProgramFiles(x86)":apps};
+    const output=execFileSync(process.execPath,["-"],{input:program({op:"scan"}),env,cwd:f.home,timeout:60000,windowsHide:true});
+    const v=JSON.parse(output);
+    assert.ok(output.length<65536);
+    assert.equal(v.error,undefined);
+    assert.ok(v.drives.some(d=>d.drive===v.system&&d.free>0));
+    assert.deepEqual(v.survey.rows.map(r=>r.label).sort(),["Test Editor","pip"]);
+    assert.ok(fs.existsSync(journal(f)));
+});
+test("growth uses actual free space and does not invent data on missed days",t=>{
+    const f=fixture(t);setSpace(f,23);
+    assert.deepEqual(f.scan().spaceChanges,[null,null,null]);
+    f.env.now+=day;setSpace(f,21);
+    assert.deepEqual(f.scan().spaceChanges,[-2*GiB,null,null]);
+    f.env.now+=6*day;setSpace(f,24);
+    assert.deepEqual(f.scan().spaceChanges,[null,GiB,null]);
+});
+test("a new file after consent prevents switching the installer directory",t=>{
+    const f=fixture(t);addPackage(f);
+    f.platform.idle=()=>{seed(f.packages,"foreign.sqlite");return true;};
+    assert.equal(f.act("movePackages","installers").error,"changed");
+    assert.equal(fs.lstatSync(f.packages).isSymbolicLink(),false);
+    assert.ok(fs.existsSync(path.join(f.packages,"foreign.sqlite")));
+});
+test("interrupted installer switch recovers independently of chats and survives a busy client",{skip:!windows},t=>{
+    const f=fixture(t),file=addPackage(f);
+    let count=0;
+    f.platform.idle=()=>++count<3;
+    assert.equal(f.act("movePackages","installers").error,"busy");
+    assert.equal(fs.lstatSync(f.packages).isSymbolicLink(),false);
+    f.platform.idle=()=>true;
+    assert.equal(f.act("movePackages","installers").installerMove.phase,"mounted");
+    const data=JSON.parse(fs.readFileSync(journal(f)));
+    data.packageMove.phase="switching";fs.writeFileSync(journal(f),JSON.stringify(data));
+    assert.equal(f.scan().packageIssue,"interrupted");
+    assert.equal(f.act("rollbackPackages").installerMove.phase,"");
+    assert.equal(fs.lstatSync(f.packages).isSymbolicLink(),false);
+    assert.ok(fs.existsSync(file)&&fs.existsSync(f.log));
+});
+test("only fixed target alerts reach a test phone, with daily suppression, escalation and reset",async()=>{
+    const {MobilePush}=require("../lib/mobilePush"),vm=require("node:vm");
+    const callbacks={},messages=[];
+    vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,"../desk/public/sw.js"),"utf8"),{self:{
+        addEventListener:(n,fn)=>callbacks[n]=fn,registration:{showNotification:(title,data)=>messages.push(data)}
+    }});
+    let data=JSON.stringify({sub:{},links:[{host:"sensitive",threadId:"private"}]});
+    const mobile=new MobilePush({get:()=>data,store:(_,v)=>{data=v;}},()=>true);
+    mobile.deliver=async(id,state,value)=>{
+        callbacks.push({data:{json:()=>value},waitUntil:()=>{}});return true;
+    };
+    for(const free of [23,23,14,9,10,80,30]){
+        const rows=[{id:"sensitive",name:"private",disks:[{drive:"C:",total:100,free,goal:50}]}];
+        const max=Math.max(0,...alerts(rows).map(a=>a.level));
+        await mobile.storage("test",max);
+    }
+    assert.equal(messages.length,4);assert.match(messages[0].body,/запаса/);
+    assert.match(messages[1].body,/15%/);assert.match(messages[2].body,/10%/);
+    assert.equal(messages[0].body,messages[3].body);
+    assert.doesNotMatch(JSON.stringify(messages),/sensitive|private|50|C:/);
+});
+
+test("overlapping panels wait for the sample and never duplicate a confirmed package move",async t=>{
+    const {createStoragePanel}=require("../lib/storagePanel");
+    const panel={webview:{postMessage(){}}},calls=[];
+    const v={groups:{packages:123},installerMove:{movable:true},tickets:{installers:"verified"},target:"E:"};
+    let locked=true,confirm;
+    const s={id:"peer",name:"Remote",storage:async q=>{
+        calls.push(q);
+        if(locked){locked=false;return {error:"locked"};}
+        return q.op==="scan"?v:{error:"unknown"};
+    }};
+    const fake={workspace:{isTrusted:true},window:{showWarningMessage:(_,options,label)=>{
+        assert.ok(options.modal);
+        return new Promise(resolve=>{confirm=()=>resolve(label);});
+    }}};
+    const c=createStoragePanel(fake,{globalStorageUri:{fsPath:"test-only"}},()=>panel,()=>{},()=>[s]);
+    t.after(()=>c.dispose());
+    await c.handle({op:"scan"});
+    assert.deepEqual(calls.map(x=>x.op),["scan","scan"]);
+    const action={id:"peer",op:"movePackages",file:"ignore",drive:"other"};
+    const run=c.handle(action);
+    await c.handle(action);
+    confirm();await run;
+    await c.handle(action);
+    assert.deepEqual(calls.slice(2),[{op:"movePackages",ticket:"verified"}]);
+});

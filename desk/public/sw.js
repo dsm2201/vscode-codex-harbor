@@ -15,6 +15,7 @@ self.addEventListener('push',event=>{
   let data
   try{data=event.data.json()}catch{return}
   const text={done:'Ответ готов',failed:'Задание завершилось с ошибкой',question:'Codex ждёт ответа',test:'Уведомления включены',
+    storageGoal:'Свободного места меньше заданного запаса. Откройте «Компьютеры → Хранилище» в Harbor.',
     storageLow:'Свободно меньше 15% места. Откройте «Компьютеры → Хранилище» в Harbor.',
     storageCritical:'Свободно меньше 10% места. Проверьте хранилище в Harbor.'}
   if(!Object.hasOwn(text,data?.kind))return
