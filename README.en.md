@@ -105,6 +105,19 @@ Enable local discovery in Skills → Automation on each trusted PC. Harbor check
 
 Unsupported files, links, duplicate locations, missing resources and suspected credentials require review. Diverging histories are kept for comparison unless every file is identical. Native records live in `~/.share-codex-skills/records-native` alongside the original single-file registry. Use Harbor 2.6.1 or later on all participating PCs. Run `node skills/cli.js discover` to preview local enrollment and add `--apply` to record eligible files locally.
 
+## Storage
+
+Open **Computers → Storage** to inspect a configured PC. Harbor uses existing SSH connections and Node.js. The view shows disk space, logical sizes before compression and the six largest chat files. Titles come from the session index. Daily samples store dates and aggregate sizes only. The 7 and 30 day comparisons need a sample from the corresponding day.
+
+While the extension or trusted mobile service is active, Harbor checks free space about every ten minutes. Warnings begin below 15% free and become critical below 10%. Trusted phones with notifications enabled receive a generic alert without private names or paths. Automatic cleanup is off by default. When enabled it removes only downloaded extension installers over 30 days old from `Code/CachedExtensionVSIXs`.
+
+Select another local NTFS volume. Harbor creates an owner and SYSTEM only directory named `HarborStorage-…`. NTFS compression creates verified backups of idle archives at least a day old and 64 KiB in size. Savings depend on the content.
+
+1. Run a move from a second connected PC. Finish active tasks, disconnect viewers and close VS Code, Codex and background Harbor on the target. Wait for the session owner to exit. Keep applications closed during each operation.
+2. Moving requires space for both a verified backup and working copy. NTFS junctions preserve the original paths to `sessions` and `archived_sessions`. Profiles, sign-in, skills, indexes, databases, extensions and website data stay in place.
+3. Check chats, archives, new messages and profile switching. Close the apps again before releasing space. Only verified parked duplicates are removed. A second copy stays on the destination. Keep an independent backup for disk failure.
+4. Return history with applications closed. Allow space for new messages. If a connection drops, refresh first. Recover an interrupted switch before reopening chats. Keep both copies on verification failure. Keep the drive letter, junctions and local journal in `~/.codex-harbor-storage` intact.
+
 ## Updates
 
 Starting with 2.8.0 the background owner tracks its Harbor version separately from Codex. Future upgrades wait for turns, approvals and queues to finish, check the candidate account and open chat directories, and keep the previous owner if verification fails. The first upgrade from older versions may take about two minutes once all clients disconnect. Update all participating PCs.

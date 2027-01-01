@@ -17,6 +17,8 @@ for(const name of files){
 }
 for(const file of ["readme.md","changelog.md","THIRD_PARTY.md","assets/harbor.png","lib/harbor.js","lib/releases.js","lib/release-key.json","ui/harbor.html",
     "assets/HarborTray.exe","lib/background.js","lib/standalone.js",
+    "lib/storage.js","lib/storageAgent.js","lib/storageFiles.js","lib/storageWindows.js","lib/storagePanel.js",
+    "ui/health.html","ui/health.js","ui/health.css","ui/health.storage.js",
     "lib/exchange.js","lib/chatFiles.js","lib/outcomes.js","lib/deskFeed.js","lib/mobile.js","lib/mobileTrust.js","lib/mobilePush.js","lib/pushBundle.js","lib/pushBundle.LICENSE",
     "desk/public/sw.js","desk/public/manifest.webmanifest","desk/public/mobile.js","desk/public/speech.js","desk/public/harbor-192.png","desk/public/harbor-512.png",
     "lib/deskVoice.js","desk/voice.js","desk/public/call.js","desk/public/call.css",

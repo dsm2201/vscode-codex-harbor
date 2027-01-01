@@ -14,12 +14,15 @@ self.addEventListener('fetch',event=>{
 self.addEventListener('push',event=>{
   let data
   try{data=event.data.json()}catch{return}
-  const text={done:'Ответ готов',failed:'Задание завершилось с ошибкой',question:'Codex ждёт ответа',test:'Уведомления включены'}
+  const text={done:'Ответ готов',failed:'Задание завершилось с ошибкой',question:'Codex ждёт ответа',test:'Уведомления включены',
+    storageLow:'Свободно меньше 15% места. Откройте «Компьютеры → Хранилище» в Harbor.',
+    storageCritical:'Свободно меньше 10% места. Проверьте хранилище в Harbor.'}
   if(!Object.hasOwn(text,data?.kind))return
-  const slot=[0,1,2].includes(data.slot)?data.slot:null
-  const ref=typeof data.event==='string'&&/^[a-f0-9]{32}$/.test(data.event)?data.event:null
+  const storage=data.kind.startsWith('storage')
+  const slot=!storage&&[0,1,2].includes(data.slot)?data.slot:null
+  const ref=!storage&&typeof data.event==='string'&&/^[a-f0-9]{32}$/.test(data.event)?data.event:null
   event.waitUntil(self.registration.showNotification('Codex Harbor',{
-    body:text[data.kind],icon:'/harbor-192.png',tag:'harbor-'+(ref??slot??'test'),data:{slot,ref}
+    body:text[data.kind],icon:'/harbor-192.png',tag:'harbor-'+(ref??slot??(storage?'storage':'test')),data:{slot,ref}
   }))
 })
 self.addEventListener('notificationclick',event=>{

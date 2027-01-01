@@ -14,7 +14,13 @@
 <button id="about" data-action="about" class="link"></button>
 <div role="group" id="languages"><button data-action="lang" data-lang="ru">RU</button><button data-action="lang" data-lang="en">EN</button></div></div>
 </header>
+<nav id="storageTabs" hidden>
+<button type="button" aria-controls="root" aria-pressed="true" id="healthTab">Диагностика</button>
+<button type="button" aria-controls="storage" aria-pressed="false" id="storageTab">Хранилище</button>
+</nav>
 <main id="root"></main>
+<main id="storage" hidden></main>
 <div id="note" role="status" hidden></div>
 <script nonce="@nonce@" src="@js@"></script>
+<script nonce="@nonce@" src="@storage@"></script>
 </body></html>

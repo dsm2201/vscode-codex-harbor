@@ -49,7 +49,7 @@ function devices(storageRoot,durable=false,windowEnv) {
     if(persistent)return require('../lib/transport').localDeskProcess(config)
     return localProcess(config, ['app-server'])
   }
-  const specs = [{ id:'local', local:true, durable, name:env.self?.name || os.hostname(), start:()=>local(),
+  const specs = [{ id:'local', local:true, storage:q=>require('../lib/storage').execute(q), durable, name:env.self?.name || os.hostname(), start:()=>local(),
     profile, startList:windowEnv?()=>local(false):undefined,
     watch:()=>require('../lib/sessionWatch').localWatch() }]
   for (const raw of config.remotes || []) {
@@ -58,7 +58,7 @@ function devices(storageRoot,durable=false,windowEnv) {
     const id = createHash('sha256').update(JSON.stringify([p.host,p.port,p.machine,p.user,p.serverKey])).digest('hex').slice(0,20)
     if (specs.some(x=>x.id === id)) continue
     let capable=!p.serverKey
-    specs.push({ id, name:p.name, local:false, durable:durable&&capable, screen:capable?()=>remoteProcess(p,dir,'screen'):undefined, start:()=>{
+    specs.push({ id, name:p.name, local:false, storage:q=>require('../lib/storage').execute(q,p,dir), durable:durable&&capable, screen:capable?()=>remoteProcess(p,dir,'screen'):undefined, start:()=>{
       const proc=remoteProcess(p,dir,durable?'desk':'')
       if(!capable){
         let tail=''

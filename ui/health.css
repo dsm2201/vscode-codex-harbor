@@ -63,3 +63,49 @@ li{margin:5px 0}
 .hint{margin-top:26px;border-top:1px solid var(--line);padding:15px 0 0}
 #note{position:fixed;bottom:15px;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;padding:10px 14px;border:1px solid var(--line);border-radius:5px;background:var(--vscode-notifications-background);color:var(--vscode-notifications-foreground);box-shadow:0 3px 12px #0003}
 @media(max-width:540px){body{padding:0 12px 20px}.row{padding:12px}.meters,.stages,.detail{margin-left:0}.controls{gap:4px}#wizard{padding-left:0}.buttons{gap:5px}.line{gap:6px}.top{margin-top:15px}}
+#storageTabs,#storage{--aqua:#63d5bf;--wash:color-mix(in srgb,currentColor 4%,transparent);--tint:color-mix(in srgb,var(--aqua) 11%,transparent)}
+.vscode-light #storageTabs,.vscode-light #storage{--aqua:#007663}
+#storageTabs{display:flex;flex-wrap:wrap;gap:4px;padding-top:14px}
+#storageTabs button,#storage button{border-radius:7px;background:transparent;color:inherit}
+#storageTabs button{color:var(--muted);border-color:transparent;font-weight:600}
+#storageTabs button[aria-pressed=true],#storage button.storageMain{background:var(--tint);color:var(--aqua)}
+#storageTabs button:hover,#storage button:hover{background:var(--wash);border-color:var(--aqua)}
+#storage{margin-top:24px;font-variant-numeric:tabular-nums}
+#storage h1{font-size:23px}
+#storage h2{margin:23px 0 11px}
+.diskHosts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(192px,100%),1fr));gap:10px;margin:17px 0}
+#storage .diskHost{padding:14px;text-align:left;min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:8px;line-height:1.45}
+.diskHost>.line{width:100%;gap:4px}
+#storage .diskHost[aria-pressed=true]{border-color:var(--aqua);background:var(--tint)}
+#storage button:disabled{opacity:.55;cursor:default}
+.diskHost strong{font-size:14px}
+.diskValue{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.diskValue b{font-size:18px;font-weight:600}
+#storage progress{-webkit-appearance:none;display:block;width:100%;height:6px;border:0;border-radius:6px;overflow:hidden;background:transparent}
+#storage progress::-webkit-progress-bar{background:color-mix(in srgb,var(--vscode-foreground) 13%,transparent)}
+#storage progress::-webkit-progress-value{background:var(--signal,var(--aqua));border-radius:6px}
+#storage .warning{--signal:var(--amber,#ecb356)}
+#storage .critical{--signal:var(--vscode-errorForeground,#f37d76)}
+.diskStatus{font-weight:600;color:var(--signal,var(--aqua))}
+.diskMetrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(138px,100%),1fr));gap:12px;padding:13px 15px;border-radius:8px;background:var(--wash)}
+.diskMetric{display:grid;gap:3px;align-content:start}
+.diskMetric strong{font-size:14px}
+.diskColumns{display:grid;grid-template-columns:1fr 1fr;gap:26px;margin-top:22px}
+.diskColumns section,.chatSize>div{min-width:0}
+.diskList{margin-top:8px}
+.diskRow{display:grid;align-items:center;gap:12px;grid-template-columns:minmax(0,1.7fr) minmax(36px,1fr) 74px;min-height:37px}
+.chatSize{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;padding:5px 0}
+.diskRow+.diskRow,.chatSize+.chatSize,.diskOp+.diskOp{border-top:1px solid var(--line)}
+.logName{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chatSize small{display:block;font-size:11px}
+.amount{font-weight:500;white-space:nowrap;text-align:right;font-size:12px}
+.storageNote{padding:10px 12px;border-left:3px solid var(--aqua);background:var(--wash);margin:14px 0;border-radius:3px}
+.storageNote.issue{border-left-color:var(--amber)}
+.diskHint{font-size:12px;margin:12px 0}
+.diskOp{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:12px;padding:16px 0}
+.diskOp>div:first-child{flex:1 1 270px}
+.diskOp h3{margin-bottom:4px}
+.diskOp .buttons{max-width:100%}
+.driveChoice{font:inherit;border:1px solid var(--line);border-radius:6px;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);padding:7px;max-width:100%}
+.driveChoice:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:1px}
+@media(max-width:700px){.diskColumns{grid-template-columns:1fr;gap:18px}.diskHosts{gap:7px}.diskRow{grid-template-columns:minmax(0,1.8fr) minmax(26px,1fr) 70px;gap:8px}}
