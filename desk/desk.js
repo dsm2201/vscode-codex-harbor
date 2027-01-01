@@ -127,7 +127,13 @@ class Chat {
     if(cursor)params.cursor=cursor
     const page=await this.bridge.call('thread/turns/list',params)
     const turns=page.data||[]
-    return {messages:turns.slice().reverse().flatMap(t=>messages(t)),older:page.nextCursor||null,latest:turns[0]}
+    const log=require('../lib/callLog')
+    const shown=log.project(turns,page.harborCalls,!cursor).reverse().flatMap(t=>messages(t))
+    if(!cursor)for(const e of page.harborCalls||[]){
+      if(!turns.length||!page.nextCursor&&!shown.some(m=>m.key==='call/harbor-call-'+e.id))
+        shown.push({key:'call/harbor-call-'+e.id,role:'call',text:log.describe(e)})
+    }
+    return {messages:shown,older:page.nextCursor||null,latest:turns[0]}
   }
   async refresh(force=false,hard=false){
     if(this.loading){
@@ -281,6 +287,8 @@ class Chat {
     clearTimeout(this.releaseTimer)
     try{
       ensure()
+      // Extra fence for delegated messages, created in-process only.
+      if(typeof p.beforeSubmit==='function'){await p.beforeSubmit();ensure()}
       if(p.action==='queue'){
         // A queued message has no turn id yet. Track only Desk receipts, not
         // message text or other clients' identifiers. Events may precede the ACK.
@@ -312,6 +320,11 @@ class Chat {
         await this.attach()
         ensure()
         if(this.turnId||this.pending.size)bad('Задача уже выполняется. Обновите чат.')
+        if(typeof p.beforeSubmit==='function'){
+          await p.beforeSubmit()
+          ensure()
+          if(this.turnId||this.pending.size)bad('Чат уже занят.')
+        }
         const result=await b.call('turn/start',this.host.spec.durable?params:{...params,approvalPolicy:'on-request'},65000)
         if(!result.turn?.id)bad('Проверьте состояние чата перед повтором.')
         if(!this.closedTurns.has(result.turn.id))this.begin(result.turn.id)
@@ -345,6 +358,12 @@ class Chat {
   }
   onMessage(m){
     const p=m.params||{},method=m.method
+    if(method==='handoff/callMark'&&p.event){
+      this.stream.push({key:'call/harbor-call-'+p.event.id,role:'call',text:require('../lib/callLog').describe(p.event)})
+      this.signature=null
+      this.signal()
+      return true
+    }
     if(m.id!==undefined){
       if(!this.owned&&!this.sending&&!this.host.spec.durable)return false
       if(p.turnId&&this.closedTurns.has(p.turnId))return false
@@ -394,7 +413,9 @@ class Chat {
       if(this.closedTurns.size>=256)this.closedTurns.delete(this.closedTurns.values().next().value)
       this.closedTurns.add(t.id)
       if(this.turnId&&this.turnId!==t.id)return true
-      for(const item of t.items||[])this.put(item,t.id,true)
+      if(fresh)this.terminal={id:t.id,status:t.status}
+      // Publish the terminal batch only after lastReply and queue receipts match.
+      for(const item of t.items||[])this.put(item,t.id,true,true)
       // Only a live, successful completion can publish a reply. Reading history,
       // starting the next turn or polling between streamed fragments cannot.
       const receipts=[]
@@ -436,7 +457,7 @@ class Chat {
     }
     return true
   }
-  put(item,turnId,complete=false){
+  put(item,turnId,complete=false,batch=false){
     if(item.type==='userMessage'&&this.queueClients.has(item.clientId))this.queueClients.set(item.clientId,turnId)
     const next=displayItem(item,turnId,this.stream.length)
     if(!next||(!next.text&&next.role!=='assistant'))return
@@ -452,7 +473,7 @@ class Chat {
     }
     else if(next.text)this.stream[i]=next
     if(this.stream.length>500)this.stream.splice(0,100)
-    this.signal()
+    if(!batch)this.signal()
   }
 }
 

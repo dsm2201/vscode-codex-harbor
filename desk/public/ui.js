@@ -23,6 +23,7 @@ const get=(k,fallback)=>{try{return JSON.parse(localStorage.getItem('hd.'+k))??f
 const basename=s=>String(s||'').split(/[\\/]/).filter(Boolean).pop()||'Проект'
 const stateKey=(host,id)=>host+'@'+id
 const remaining=ms=>new Promise(r=>setTimeout(r,ms))
+let shortcuts
 let session=sessionStorage.getItem('desk.session')||''
 let device='',renewing
 let workerControls=false,paused=false,changing=false,workerEpoch=0,afterStart
@@ -46,6 +47,7 @@ function gate(message){
   stopped=true
   $('#worker-controls')?.remove()
   window.harborCall?.stop()
+  window.harborOffice?.close()
   $('#handoff-desk').hidden=true
   $('#gate').hidden=false
   $('#gate p').textContent=message
@@ -76,7 +78,7 @@ async function call(action,args={},signal,again=true){
   else signal?.addEventListener('abort',cancel,{once:true})
   try{
     r=await fetch('/api',{method:'POST',cache:'no-store',redirect:'error',signal:controller.signal,
-      keepalive:action==='voice'&&args.op==='stop',
+      keepalive:action==='voice'&&args.op==='stop'||action==='office'&&args.op==='call'&&!!args.end,
       headers:{'Content-Type':'application/json','X-Handoff-Desk':'1','X-Desk-Session':session},
       body:JSON.stringify({...args,action})})
     if(r.status!==403)v=await r.json()
@@ -388,6 +390,7 @@ function inline(text){
   return box
 }
 function message(m){
+  if(m.role==='call')return el('div','hd-note hd-call-note',m.text)
   if(m.role==='user')return el('article','hd-bubble',m.text)
   if(m.role==='activity')return el('div','hd-note',m.text)
   const n=el('article')
@@ -1049,6 +1052,7 @@ function workerReport(rows){
 function pauseWorkers(results){
   if(stopped)return
   paused=true
+  window.harborOffice?.close()
   workerEpoch++
   for(const s of slots){s.epoch++;s.abort?.abort()}
   if(dialog.open)dialog.close()
@@ -1088,8 +1092,22 @@ async function changeWorkers(op,button,area){
   }catch(e){if(!stopped)area.append(el('div','worker-report',e.message))}
   finally{changing=false;button.disabled=false;button.textContent=label}
 }
+function openOffice(startCall=false){
+  if(!device||!window.harborOffice||paused)return toast('Открой доверенный мобильный вход и запусти Harbor.')
+  if(window.harborCall?.active)return toast('Сначала заверши прямой звонок.')
+  if(slots.some(s=>s.media?.busy()))return toast('Сначала закончи диктовку.')
+  window.harborOffice.close()
+  modal('Harbor')
+  const root=el('div','')
+  body.append(root)
+  dialog.classList.add('of-modal')
+  const close=window.harborOffice.start(root,{rpc:args=>call('office',args),phone:true,startCall,
+    target:t=>{dialog.close();showTarget(t,null,true)}})
+  dialog.addEventListener('close',()=>{close();dialog.classList.remove('of-modal')},{once:true})
+}
 function preferences(){
   const active=modal('Компьютеры и настройки')
+  if(shortcuts)body.append(row(btn('Вызов через Siri',shortcuts.render),btn('Оркестратор',()=>openOffice())))
   if(workerControls){
     const area=el('section','workers')
     area.append(row(btn('Запустить на всех ПК',e=>changeWorkers('start',e.currentTarget,area)),
@@ -1212,7 +1230,8 @@ async function init(){
   const slot=/^slot-[0-2]$/.test(grant)?Number(grant.at(-1)):null
   if(grant)history.replaceState(null,'','/')
   const event=/^event-([a-f0-9]{32})$/.exec(grant)?.[1]
-  if(grant&&slot===null&&!event){
+  const shortcut=window.harborShortcuts?.parse(grant)
+  if(grant&&slot===null&&!event&&!shortcut){
     if(location.protocol==='https:')$('#gate p').textContent='Подключаюсь. Если Harbor запросит подтверждение, сверь имя устройства на основном ПК.'
     const info=await call('unlock',{grant})
     setSession(info)
@@ -1244,7 +1263,15 @@ async function init(){
     const known=pin?.id&&showDevice(pin.host)
     connect(s,known||sorted[i],known?pin:null)
   })
-  if(event)void openEvent(event)
+  if(device&&window.harborShortcuts){
+    const trigger=btn('Оркестратор',()=>openOffice(),'of-launch')
+    trigger.title='Открыть оркестратор'
+    trigger.setAttribute('aria-label',trigger.title)
+    $('#settings').before(trigger)
+    shortcuts=window.harborShortcuts.setup({get,save,device,dialog,modal,body,slots,el,row,btn,toast,call,showTarget,office:openOffice})
+  }
+  if(shortcut&&shortcuts)void shortcuts.launch(shortcut)
+  else if(event)void openEvent(event)
   else if(slot!==null)focus(slot)
   else if(first>=0&&first<slots.length)requestAnimationFrame(()=>visit(first))
   activity()

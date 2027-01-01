@@ -204,6 +204,7 @@ async function check({tls,send,run,click,resize,ready,until,shot,output,storage,
     await click('#worker-controls button')
     assert.ok(await ready())
     assert.equal(await run('handoff.cards[0].field.value'),'Черновик')
+    for(let i=0;i<60&&[...m.desk.hosts.values()].some(h=>!h.bridge.connected);i++)await pause(50)
     assert.ok([...m.desk.hosts.values()].every(h=>h.bridge.connected))
     await click('#settings')
     await click('.workers button:nth-child(2)')
@@ -215,8 +216,85 @@ async function check({tls,send,run,click,resize,ready,until,shot,output,storage,
     assert.ok(await ready())
     assert.equal(bridge.calls.filter(c=>c.method==='turn/start').length,2)
     console.log('Mobile stop, paused reload, all workers restarted, draft kept, no replay passed')
+    await officeCheck({run,click,resize,until,shot,output,pause,bridge})
     console.log('Private HTTPS, voice draft, read-aloud, photo, focus, resume, columns, push subscription and standalone login passed')
   }finally{proxy.close();proxy.closeAllConnections();m.dispose()}
+}
+async function officeCheck({run,click,resize,until,shot,output,pause,bridge}){
+  const id='00000000-0000-4000-8000-000000000001'
+  const original=bridge.call.bind(bridge)
+  const target={...bridge.thread,id,name:'Test dispatch'}
+  bridge.call=async(method,p)=>{
+    if(method==='thread/list'&&p.searchTerm==='dispatch')return {data:[target]}
+    if(method==='thread/resume'&&p.threadId===id)return {thread:target}
+    if(method==='handoff/specialist')return {...target,profile:'1'.repeat(64),active:null,title:target.name}
+    if(method==='handoff/attach'&&p.threadId===id)return {active:null,protocol:1}
+    return original(method,p)
+  }
+  const answer='Проверка завершена'
+  const body='document.querySelector("#body")'
+  const find=name=>'[...document.querySelectorAll("#body button")].find(b=>b.textContent==='+JSON.stringify(name)+')'
+  const press=async name=>{assert.ok(await until('!!('+find(name)+')',3000),await run(body+'.innerText'));await run(find(name)+'.click()')}
+  const expect=async term=>assert.ok(await until(body+'.innerText.includes('+JSON.stringify(term)+')',4000),await run(body+'.innerText'))
+  const checkWidth=async()=>{
+    const wide=await run('[...document.querySelectorAll(".of-app,.of-body,.of-card,.of-compose")].filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>[e.className,e.scrollWidth,e.clientWidth])')
+    assert.deepEqual(wide,[])
+  }
+  await resize(360,true,790)
+  await click('.of-launch')
+  await expect('0 в работе')
+  await checkWidth()
+  await shot(output+'-office',360,790)
+  await press('Добавить специалиста')
+  await run('document.querySelector(".of-card input").value="Сеть";document.querySelector(".of-card [placeholder^=Поиск]").value="dispatch"')
+  await press('Найти')
+  assert.ok(await until('!!document.querySelector(".of-results select option:nth-child(2)")',2500),await run(body+'.innerText'))
+  await run('document.querySelector(".of-results select").selectedIndex=1')
+  await press('Сохранить')
+  await expect('Назови специалиста')
+  await run('document.querySelector(".of-compose textarea").value="Сеть, проверь соединение"')
+  await press('Далее')
+  await expect('Отправить · Сеть')
+  await checkWidth()
+  const count=()=>bridge.calls.filter(c=>c.method==='turn/start'&&c.p.threadId===id).length
+  assert.equal(count(),0)
+  await press('Отправить')
+  assert.ok(await until(body+'.innerText.includes("1 в работе")',4500),await run(body+'.innerText'))
+  assert.equal(count(),1)
+  bridge.notify('turn/completed',{threadId:id,turn:{id:'voice',status:'completed',items:[{...bot('result',answer),phase:'final_answer'}]}})
+  await expect(answer)
+  await shot(output+'-office-answer',360,790)
+  await run('document.querySelector(".of-compose textarea").value="Добавь расход 300 рублей, купил чипсы"')
+  await press('Далее')
+  await press('Показать пример')
+  await expect('Пример · без записи')
+  await expect('чипсы')
+  await shot(output+'-office-money',360,790)
+  await checkWidth()
+  await press('Поручения')
+  await run('window.confirm=()=>true;window.SpeechRecognition=class{start(){window.listener=this;this.onstart()}abort(){}};window.speechSynthesis.speak=u=>u.onend()')
+  await press('Позвонить')
+  await expect('Звонок начат')
+  await run('listener.onresult({results:[{isFinal:true,0:{transcript:"Завершить вызов"}}]});listener.onend()')
+  await expect('Звонок окончен')
+  assert.equal(count(),1)
+  await click('#dismiss')
+  await pause(120)
+  await click('#settings')
+  await press('Вызов через Siri')
+  await press('+ Оркестратор')
+  const url=await run(body+'.querySelector("input").value')
+  assert.match(new URL(url).hash,/^#call-[0-9a-f-]{36}$/)
+  assert.ok(!url.includes(id))
+  await click('#dismiss')
+  await pause(100)
+  await run('window.listener=null;location.hash='+JSON.stringify(new URL(url).hash))
+  assert.ok(await until('!!window.listener&&window.harborOffice.active',4500),await run(body+'.innerText'))
+  await press('Завершить')
+  await click('#dismiss')
+  await pause(100)
+  assert.equal(count(),1)
+  console.log('Dispatch, explicit confirmation, mobile job history, expense preview, voice hang-up and shortcut passed')
 }
 async function speechCheck({run,click,send,shot,output,ready,resize,until,local,other,pause}){
   const mic='.hd-card[data-id="0"] [aria-label="Диктовать сообщение"]'

@@ -15,6 +15,7 @@ function metadata(t){
 function displayItem(item,turnId,position){
   const key=turnId+'/'+(item.id||position)
   switch(item.type){
+    case 'harborCall':return {key:'call/'+item.id,role:'call',text:item.text}
     case 'userMessage':return {key,role:'user',text:clip(inputText(item.content),26000)}
     case 'agentMessage':case 'plan':
       return {key,role:'assistant',text:clip(item.text,52000),phase:item.phase}

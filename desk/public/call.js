@@ -101,6 +101,7 @@ async function pulse(v){
   try{
     const reply=await v.rpc('pulse')
     if(live!==v)return
+    if(reply.ended)return stop('Звонок окончен. Задачи остаются в чате.')
     if(!reply.live)throw Error('Звонок завершён.')
     v.report=reply
     v.ping=Date.now()
@@ -242,7 +243,12 @@ function wire(s,tools){
   b.title='Разговор с Harbor'
   b.setAttribute('aria-label',b.title)
   b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3H4a2 2 0 0 0-2 2C3 14 10 21 19 22a2 2 0 0 0 2-2v-3l-5-2-2 2a19 19 0 0 1-7-7l2-2Z"/><path d="M14 4q6 0 6 6M14 8q2 0 2 2"/></svg><span>Harbor</span>'
-  b.onclick=()=>begin(s,tools)
+  s.startCall=(shortcut=false)=>{
+    if(shortcut)consent=null
+    if(window.harborOffice?.active)return tools.toast('Заверши разговор с оркестратором.')
+    return begin(s,tools)
+  }
+  b.onclick=()=>s.startCall()
   buttons.set(s,b)
   s.query('ide-tabs').before(b)
   s.openQuestion=()=>tools.review(s)

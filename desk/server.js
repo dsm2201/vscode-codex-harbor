@@ -11,11 +11,13 @@ const port=18775
 const origin='http://127.0.0.1:'+port
 const random=()=>randomBytes(32).toString('hex')
 const files=new Map([['/','index.html'],['/style.css','style.css'],['/layout.js','layout.js'],['/ui.js','ui.js'],['/icon.svg','icon.svg']])
+for(const name of ['shortcuts.js','office.js','officeTalk.js','money.js','office.css'])files.set('/'+name,name)
 for(const name of ['mobile.js','speech.js','call.js','call.css','manifest.webmanifest','sw.js','harbor-192.png','harbor-512.png'])files.set('/'+name,name)
 const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'}
 function serverFor(desk,dir=storage,mobile=null){
   const sessions=new Set()
   const bindings=new Map()
+  let office
   const voice=mobile&&new (require('./voice').Voice)(desk)
   const workers=mobile?.bound&&new (require('../lib/mobileWorkers').MobileWorkers)(mobile,dir,desk,voice)
   if(workers)mobile.workers=workers
@@ -129,6 +131,19 @@ function serverFor(desk,dir=storage,mobile=null){
     }
     if(workers?.paused&&!['bootstrap','logout','pushOff','pushStatus','resolveEvent'].includes(p.action))
       return send(409,{paused:true,error:'Подключения Harbor остановлены.'})
+    if(p.action==='office'){
+      if(!device||!proof||mobile?.mode!=='trusted'||!mobile.root||!workers||workers.changing)return denied()
+      const {Office,OfficeError}=require('../lib/office')
+      const allowed=()=>valid()&&!workers.paused&&!workers.changing&&(p.op==='state'||!abort.signal.aborted)
+      workers.active++
+      try{
+        office??=new Office(mobile.root,desk,j=>mobile.push?.delegated(j.client,j.host,j.threadId,j.state))
+        const data=await office.handle(p,device,allowed)
+        return allowed()?send(200,data):denied()
+      }catch(e){
+        return send(409,{error:e instanceof OfficeError?e.message:'Проверьте связь с выбранным ПК, его профиль и версию Harbor.'})
+      }finally{workers.active--}
+    }
     if(p.action==='voice'){
       if(!mobile||!device||!proof||mobile.mode!=='trusted')return denied()
       if(workers)workers.active++
@@ -194,7 +209,7 @@ function serverFor(desk,dir=storage,mobile=null){
       send(409,{error:err.code&&typeof err.code==='string'?'Проверьте соединение и настройку Handoff.':String(err.message).slice(0,320)})
     }finally{if(track)workers.active--}
   })
-  server.on('close',()=>{clearInterval(timer);voice?.end()})
+  server.on('close',()=>{clearInterval(timer);voice?.end();office?.dispose()})
   server.instance=instance
   server.revoke=revoke
   return server

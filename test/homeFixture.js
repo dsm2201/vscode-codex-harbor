@@ -79,8 +79,8 @@ function prepare({root,user,extensions,dir}){
     // Exercise the new page through its real controller, using two inert peers.
     function fakePeers(root){
         const threads=JSON.parse(fs.readFileSync(path.join(root,"threads")));
-        module.exports.Bridge=class{
-            constructor(spec){this.spec=spec;}
+        module.exports.Bridge=class extends require("node:events").EventEmitter{
+            constructor(spec){super();this.spec=spec;}
             async open(){this.connected=true;}
             disconnect(){this.connected=false;}
             async call(method,p){
@@ -110,6 +110,27 @@ function prepare({root,user,extensions,dir}){
     const board=path.join(copy,"lib/taskBoard.js");
     fs.writeFileSync(board,fs.readFileSync(board,"utf8").replace("async function action(m){",
         'async function action(m){if(m.type==="fixtureOK")return fs.writeFileSync('+JSON.stringify(path.join(root,"tasksOK"))+',"ok");'));
+    function checkOffice(){
+        let clicked=false;
+        const timer=setInterval(()=>{
+            const app=document.getElementById("harbor-office");
+            if(!app?.querySelector(".of-hint")?.textContent.includes("0 в работе"))return;
+            if(!clicked){
+                clicked=true;
+                app.querySelector('[data-page="money"]').click();return;
+            }
+            if(!app.querySelector(".of-body")?.innerText.includes("Подключить Google"))return;
+            if(app.scrollWidth>app.clientWidth+1)return;
+            clearInterval(timer);
+            app.querySelector('[data-page="jobs"]').click();
+            app.querySelector(".of-compose textarea").value="Пример задания";
+            app.querySelector(".of-compose button.of-accent").click();
+        },150);
+    }
+    fs.appendFileSync(path.join(copy,"desk/public/office.js"),"\n;("+checkOffice.toString()+")();");
+    const office=path.join(copy,"lib/officePanel.js");
+    fs.writeFileSync(office,fs.readFileSync(office,"utf8").replace("const office=get();",
+        'if(p.op==="financeStatus")fs.writeFileSync('+JSON.stringify(path.join(root,"officeOK"))+',"ok");const office=get();'));
     return file;
 }
 function activate(ctx,{root,report,done,workspace}){
@@ -174,6 +195,10 @@ function activate(ctx,{root,report,done,workspace}){
             await run("codexHandoff.tasks");
             await wait(()=>fs.existsSync(path.join(root,"tasksOK")));
             fs.writeFileSync(report+4,"ok");await wait(()=>fs.existsSync(done+4));
+            await run("codexHandoff.office");
+            await wait(()=>fs.existsSync(path.join(root,"officeOK")));
+            await pause(900);
+            fs.writeFileSync(report+5,"ok");await wait(()=>fs.existsSync(done+5));
         }catch(e){fs.writeFileSync(report,e.stack);}
         finally{await run("workbench.action.closeWindow");}
     },30);

@@ -22,6 +22,8 @@ for(const file of ["readme.md","changelog.md","THIRD_PARTY.md","assets/harbor.pn
     "lib/exchange.js","lib/chatFiles.js","lib/outcomes.js","lib/deskFeed.js","lib/mobile.js","lib/mobileTrust.js","lib/mobilePush.js","lib/pushBundle.js","lib/pushBundle.LICENSE",
     "desk/public/sw.js","desk/public/manifest.webmanifest","desk/public/mobile.js","desk/public/speech.js","desk/public/harbor-192.png","desk/public/harbor-512.png",
     "lib/deskVoice.js","desk/voice.js","desk/public/call.js","desk/public/call.css",
+    "lib/callLog.js","lib/office.js","lib/officePanel.js","lib/googleSetup.js","lib/finance.js",
+    "desk/public/office.js","desk/public/officeTalk.js","desk/public/shortcuts.js","desk/public/office.css","desk/public/money.js",
     "lib/executorSocket.js","lib/ws/LICENSE","lib/ws/index.js","lib/ws/lib/websocket-server.js",
     "lib/rpcLines.js","lib/ownerUpgrade.js","lib/ownerStatus.js","lib/mobileWorkers.js","profiles/bin/rpc-lines.js","profiles/bin/atomic-json.js",
     "lib/skillRoutes.js","skills/lib/knowledge.js","skills/lib/automation.js","skills/lib/preferences.js","skills/lib/projectSkills.js",

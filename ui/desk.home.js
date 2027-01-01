@@ -20,7 +20,7 @@ get("back").onclick=()=>{send("back");preview=undefined;get("messages").replaceC
 get("resume").onclick=()=>send("resume",preview.id);
 get("earlier").onclick=()=>send("earlier",preview.id);
 const send=(type,id)=>{if(!busy)api.postMessage({type,id});};
-for(const name of ["refresh","more","all","tasks","projects","login"])get(name).onclick=()=>{
+for(const name of ["refresh","more","all","tasks","office","projects","login"])get(name).onclick=()=>{
     if(name==="refresh"){scope=preview=undefined;prior=false;get("messages").replaceChildren();}
     send(name);
 };

@@ -8,7 +8,7 @@ const {location}=require("../lib/deskHost");
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const ownerFiles=["moveHost","moveFiles","moveHistory","remoteWorkspace","transport","model","skillRoutes","chatProjects",
     "compaction","threadHistory","sessionUsage","continuity","deskActivity","ownerUpgrade","deskRuntime",
-    "exchange","outcomes","deskFeed","deskVoice"];
+    "exchange","outcomes","deskFeed","deskVoice","callLog"];
 test("detached desktop process handles a lost pipe, restores approval and finishes without a duplicate",
  {skip:process.platform!=="win32",timeout:18000},async t=>{
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),"handoff-disconnect-"));

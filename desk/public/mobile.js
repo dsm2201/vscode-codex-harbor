@@ -39,7 +39,7 @@ function start(device,focus,openEvent,{get,save,toast,preferences}){
     else toast(message)
   }
   speech=window.harborSpeech.create({initial:get(key,'off'),save:value=>save(key,value),update,
-    recording:()=>!!listening||window.harborCall?.active,notify})
+    recording:()=>!!listening||window.harborCall?.active||window.harborOffice?.active,notify})
   if(speech.available){
     update(speech.mode,false)
     document.querySelector('#settings').after(quick)

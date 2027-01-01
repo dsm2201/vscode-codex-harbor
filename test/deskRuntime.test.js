@@ -263,7 +263,7 @@ test("launcher refresh repairs changed JS only, leaves config, executable, rollb
     assert.equal(refreshLauncher(dir,{read:()=>file}),false);
     for(const [f,v] of kept)assert.ok(fs.readFileSync(f).equals(v));
     assert.ok(fs.readFileSync(path.join(base,"rpcLines.js")).equals(fs.readFileSync(require.resolve("../profiles/bin/rpc-lines"))));
-    for(const name of ["deskRuntime","deskHost","deskVoice","router","codexInstall","transport"])
+    for(const name of ["deskRuntime","deskHost","deskVoice","callLog","router","codexInstall","transport"])
         assert.ok(fs.readFileSync(path.join(base,name+".js")).equals(fs.readFileSync(path.join(__dirname,"../lib",name+".js"))));
 });
 test("health data is finite, expires and contains no account, token or path",t=>{

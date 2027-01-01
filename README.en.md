@@ -54,6 +54,29 @@ Background access stays pinned to the original Codex profile and routes. The des
 
 Save named chat groups from the desktop picker or the mobile Tabs menu. Layouts are local to the editor workspace or browser. Use Exchange files with the active chat or Tabs → Files on a trusted device. The separate chat folder on the host is shared with trusted devices, never with guest sessions. Use a new file name, up to 16 MiB per file and 64 MiB per chat. Refresh after an interruption. Remove copies on the host when finished. File transfer alone sends no chat message.
 
+## Orchestrator
+
+In VS Code open Chats → Orchestrator, or use the anchor in a trusted mobile browser. Direct chat remains available. Register an existing chat by computer, give it a short name and add comma-separated phrases. An explicit selection takes precedence over names and then whole phrases. Resolve ambiguous matches yourself. Review the destination and message before dispatch. Specialists work in their own chats and retain their existing permissions. Opening a tab in an already running Harbor window on the destination is optional.
+
+You can send parallel jobs, queue a message, steer a matching active turn, open the specialist and enable result notifications. Handle action approvals in the original chat. After a lost acknowledgement check the chat before acting. Automatic recovery only reads receipts. The next confirmed conversation in the same project and profile can replace a full chat. Rebind a chat moved to another computer.
+
+The directory and brief journal belong to the gateway PC, profile and set of paired hosts. Use the same profile on that PC for the same directory on desktop and phone. The journal shows the last 100 events plus active work from the last day. Older completed jobs outside that list expire after a week. Local expense receipts persist. Leave mobile access running in the background for use without VS Code. Update each participating host to 4.0.
+
+### Calls and Siri
+
+Direct calls use Codex voice. Say «Завершить звонок» as a standalone command to end the call. Jobs continue. The chat shows start and end times and duration when history loads. The local profile stores up to 160 markers per chat. These markers never trigger a model turn.
+
+The Orchestrator uses Russian browser dictation and speech synthesis where supported. Device speech services may process spoken input and replies. Use text if speech is unavailable. Say «Статус», «Повтори», «Говори короче», «Говори подробнее» or «Уточни…». Confirm short messages with «Отправить». Long messages and financial writes require a tap. Hiding the page ends the call.
+
+On a trusted iPhone, use Settings → «Вызов через Siri». Add an open chat or Orchestrator. Copy the link into an Open URLs action in Shortcuts and ask Siri to run it by name. Unlock and confirm the call. The opaque link requires Tailscale and the original trusted browser. Safari and the Home Screen app can have separate storage. Create the shortcut in Safari if iOS opens it there.
+
+### Expenses
+
+Use the offline preview first. For live use, enable Google Sheets API and Google Picker API, configure OAuth consent, add test users when required and download a Desktop app client JSON outside the project. Keep credentials out of chats. On the mobile gateway PC choose Orchestrator → Finance → Connect Google in VS Code. Select the local OAuth file, sign in and choose one spreadsheet via [Google Picker](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker). Harbor uses drive.file and protects the connection with Windows DPAPI for the current user. Disconnect removes the local connection. Revoke permissions in Google account settings.
+
+Start with a test sheet. Provide a dedicated contiguous block with the exact headers **Дата | Расход | Сумма | Harbor ID** and no unrelated values or formulas below. Choose the current sheet, its first header cell and a fixed title or monthly template such as {YYYY}-{MM} or {Месяц} {YYYY}. Prepare future sheets in advance. Review the target, date and amount before confirming. Dates use ISO text and the server's local day by default. Amounts use numeric rubles. Check a lost reply by reading the same row ID. Identical date, name and amount are blocked. You can total a month or append a reversal before correcting a purchase. A separate optional Life Admin Pro specialist receives a confirmed expense in its chat. Set up that chat's permissions and bookkeeping rules first. Verify the second result in the chat. Spreadsheet corrections do not change the second system.
+
+
 ## Desktop shortcut
 
 The dedicated Desk workspace opens a searchable list of local chats. Click a row to open the native Codex tab in the same window. **Все ПК** retains the multi-computer layout. The list is available before quota checks finish. If Codex requests sign-in, choose **Получить ссылку и код** to start a device login for the selected local profile. Open the link from the terminal in a trusted browser and enter the one-time code there.

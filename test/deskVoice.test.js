@@ -33,6 +33,22 @@ function fixture(){
     }
     return {wire,key,id,o,a,b,ide,rpc,emit,ack,ready};
 }
+test("hang up only on an entire final user command, never replay a turn",async()=>{
+    const {ready,emit,rpc,wire,o,a,key}=fixture();
+    await ready();
+    emit("transcript/done",{role:"assistant",text:"Завершить вызов"});
+    emit("transcript/delta",{role:"user",text:"Завершить звонок"});
+    emit("transcript/done",{role:"user",text:"Как завершить звонок?"});
+    emit("transcript/done",{role:"user",text:"Не завершай звонок"});
+    assert.equal(wire.length,1);
+    emit("transcript/done",{role:"user",text:"Харбор, завершить вызов!"});
+    emit("transcript/done",{role:"user",text:"Завершить звонок."});
+    emit("closed");
+    const pulse=rpc(a,"pulse");await tick();
+    assert.equal(pulse().ended,true);
+    assert.deepEqual(wire.map(x=>x.method),[prefix+"start",prefix+"stop"]);
+    assert.equal(o.running(key),false);
+});
 test("owner reserves one voice call before any await and keeps signalling private",async()=>{
     const {wire,o,a,b,ide,rpc,key,emit,ack}=fixture();
     const first=rpc(a,"start",{model:"untrusted",prompt:"do not forward"});

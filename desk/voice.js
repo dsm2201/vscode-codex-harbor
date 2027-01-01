@@ -38,6 +38,7 @@ class Voice {
       if(!old.live)fail(lost)
       try{
         const r=await old.rpc('pulse')
+        if(r?.ended&&old===this.current&&valid()){this.end(old);return {ended:true}}
         if(old!==this.current||!valid()||!r.live)fail(lost)
         old.chat.touched=Date.now()
         this.expire(old,11500)
