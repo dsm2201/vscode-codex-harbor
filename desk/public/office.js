@@ -227,16 +227,24 @@
         const title=node('article','of-card of-personal')
         const intro=node('small','','Доступна на этом ПК и доверенных устройствах профиля. При включении факты получает модель. Переписка хранится отдельно.')
         const list=node('section','of-results')
-        const count=node('span','of-tag',data.items.length+' из '+data.limit)
+        const count=node('span','of-tag',(data.enabled?'Включена':'Выключена')+' · '+data.items.length+' из '+data.limit)
+        count.dataset.state=data.enabled?'done':data.items.length?'question':''
         const change=async(action,patch={},text='Изменения сохранены')=>{
           const fresh=await rpc({op:'personal',operation:action,revision:data.revision,...patch})
-          if(visible()){draw(fresh);notice(text)}
+          if(visible()){
+            draw(fresh)
+            notice(action==='save'&&!fresh.enabled?'Факт сохранён. Чтобы Harbor мог его использовать, включи память.':text)
+          }
         }
-        const toggle=button(data.enabled?'Выключить память':'Включить память',()=>change('toggle',{enabled:!data.enabled},
-          data.enabled?'Записи сохранены. Автосбор и использование выключены.':'Память включена для новых сообщений.'),data.enabled?'':'of-accent')
+        const toggle=button(data.enabled?'Выключить память':'Включить память',()=>{
+          if(!data.enabled)return change('toggle',{enabled:true},'Память включена для новых сообщений и звонков.')
+          tools.replaceChildren(node('strong','','Выключить память?'),
+            node('p','','Записи останутся в списке. В новых сообщениях и звонках Harbor перестанет использовать их и запоминать новые факты.'),
+            box(button('Отмена',()=>draw(data)),button('Да, выключить',()=>change('toggle',{enabled:false},'Память выключена. Записи сохранены.'),'of-danger')))
+        },data.enabled?'':'of-accent')
         const tools=box(toggle,button('Обновить',()=>show('personal')))
         title.append(box(node('strong','','Личная память'),count),
-          node('p','',data.enabled?'Запоминаю имя, работу и предпочтения из диалога и звонков.':'Выключена. Harbor не запоминает новые факты и не использует записи из списка.'),
+          node('p','',data.enabled?'Использую записи и запоминаю имя, работу и предпочтения из диалога и звонков.':'Не запоминаю новые факты и не использую записи из списка.'),
           tools,intro)
         if(calls?.active||talk?.active)title.append(node('small','','Изменения применятся к следующему звонку.'))
         function editor(card,item){

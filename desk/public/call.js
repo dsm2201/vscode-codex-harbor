@@ -70,6 +70,8 @@ function draw(v){
     detail='Слышу вас'
   }else if(v.waiting&&now-v.waiting>14000){
     mode='wait';status='Жду ответ';detail='Связь есть, новых событий от Codex пока нет'
+  }else if(v.office&&v.report?.memoryStatus){
+    detail=v.report.memoryStatus
   }
   const proposal=review&&!pending&&!v.blocked&&!unavailable&&v.ready
   const missingAudio=v.report?.resultId&&v.report.resultId!==v.openedResult&&now-v.resultAt>8500&&

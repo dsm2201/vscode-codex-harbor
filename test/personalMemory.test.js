@@ -103,6 +103,32 @@ test("manual corrections, stale edits, deletion, opt-out and replay do not resur
     assert.equal(back.personal.length,1);
     await assert.rejects(f.rpc("save",{revision:(await f.rpc("read")).revision,kind:"preference",text:"мой пароль abc"}));
 });
+test("Advisor distinguishes paused records, empty memory, read failure and restored facts",async t=>{
+    const f=fixture(t);
+    const query=async()=>{
+        let sent;
+        f.office.advisor.run=async ({prompt})=>{
+            sent=prompt;
+            return {answer:"Проверка",sources:[],proposals:[]};
+        };
+        await f.say("Что ты обо мне помнишь?");
+        return sent;
+    };
+    await f.enable();
+    assert.match(await query(),/пока нет записей/);
+    await f.office.personal.observe("Меня зовут "+name,yes);
+    const off=await f.rpc("toggle",{enabled:false,revision:(await f.rpc("read")).revision});
+    const paused=await query();
+    assert.match(paused,/Память выключена.*записи сохранены/);
+    assert.ok(!paused.includes(name));
+    await f.rpc("toggle",{enabled:true,revision:off.revision});
+    assert.ok((await query()).includes(name));
+    f.office.personal.cache=undefined;
+    f.office.personal.codec=async()=>{throw Error("locked");};
+    const broken=await query();
+    assert.match(broken,/Не удалось прочитать память/);
+    assert.ok(!broken.includes(name));
+});
 test("scope change or revoked access cannot read facts and corrupt snapshots never become defaults",async t=>{
     const f=fixture(t);
     await f.enable();await f.say("Меня зовут "+name);

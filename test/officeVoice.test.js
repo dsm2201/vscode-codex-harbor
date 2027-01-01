@@ -112,6 +112,47 @@ test("memory reaches the next call without learning from other threads, partial 
     assert.doesNotMatch(await nextCall(),/Тестослав/);
     assert.equal(f.office.vault.search("Тестослав").hits.length,0);
 });
+test("call reports the state it opened with and never sends disabled records to Realtime",async t=>{
+    const f=fixture(t);
+    const personal=f.office.personal;
+    const codec=async(_,value)=>value;
+    personal.codec=codec;
+    const read=()=>personal.handle({operation:"read"},()=>true);
+    const toggle=async enabled=>personal.handle({operation:"toggle",revision:(await read()).revision,enabled},()=>true);
+    const call=async()=>{
+        const v=new OfficeVoice(f.office,"trusted",()=>true,f.v.create);
+        await v.start({sdp,knowledge:false});
+        const data=f.calls.findLast(([method])=>method===prefix+"start")[1];
+        const report=v.pulse(false);
+        v.stop();
+        assert.doesNotMatch(JSON.stringify(report),/Тестослав|студии/);
+        return {status:report.memoryStatus,inputs:[data.initialItems[0].text,data.prompt,data.realtimeStartInstructions]};
+    };
+    assert.equal((await call()).status,"Память выключена");
+    await toggle(true);
+    assert.match((await call()).status,/пока нет записей/);
+    await personal.observe("Меня зовут Тестослав. У меня две студии.",()=>true);
+    const before=(await read()).items;
+    await toggle(false);
+    const off=await call();
+    assert.match(off.status,/выключена.*записи сохранены/);
+    for(const text of off.inputs){
+        assert.match(text,/Память выключена/);
+        assert.doesNotMatch(text,/Тестослав|студии/);
+    }
+    await toggle(true);
+    assert.deepEqual((await read()).items,before);
+    const on=await call();
+    assert.match(on.status,/загружено 2/);
+    for(const text of on.inputs)assert.match(text,/Тестослав.*две студии[\s\S]*Поддержка/);
+    personal.cache=undefined;
+    personal.codec=async()=>{throw Error("unavailable");};
+    const failed=await call();
+    assert.match(failed.status,/Не удалось прочитать/);
+    for(const text of failed.inputs)assert.doesNotMatch(text,/Тестослав|студии|Память выключена/);
+    assert.equal(f.asked.length,0);
+    assert.equal(f.log.length,0);
+});
 test("office voice requires v3, an authenticated account, no MCP, a temporary read-only thread and all negotiation events",async t=>{
     const f=fixture(t,{delayed:true});
     const pending=f.start();await next();

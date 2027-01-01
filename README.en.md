@@ -84,6 +84,8 @@ Dialogue runs an ephemeral read-only Codex session with tools disabled on the ga
 
 Open **Оркестратор → Память** to enable, review, add, correct or delete personal facts. New profiles start with memory off. Once enabled, Harbor recognizes short first-person statements about your name, work and preferences from new Orchestrator dialogue messages and final voice transcripts. Recognition uses patterns and can miss or misinterpret statements. Check the list and avoid entering secrets. A new name replaces the previous one. Edit outdated preferences and work details manually. The limit is 20 facts of up to 160 characters each.
 
+While the Orchestrator is listening, the call shows the memory status at connection time, including the number of loaded entries or a read error. If memory is off with entries saved, enable it under **Оркестратор → Память** and call again. You can reuse the saved entries. Turning memory off requires confirmation.
+
 The model receives these facts on subsequent questions and at the start of each call, independent of knowledge search. The memory file uses Windows DPAPI for the current user. Trusted clients and VS Code share it within the same Orchestrator profile, server and computer configuration. The list stays outside the skills library and Obsidian. Disabling memory stops automatic collection and use of the list. Reconnect ongoing calls after edits. Clearing the dialogue preserves memory. Removing a fact preserves the separate conversation and job history, which may contain the same information.
 
 ### Automatic model and effort
