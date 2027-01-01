@@ -92,6 +92,8 @@ Both displays start off. «Карта здесь» controls only this client. «
 
 ### Calls and Siri
 
+Starting with 5.2.1 the Orchestrator greets you once on connection using the device's Russian voice. Wait for the listening indicator before speaking. The greeting creates no task or message. Direct specialist calls are unchanged.
+
 Direct calls use Codex voice. Say «Завершить звонок» as a standalone command to end the call. Jobs continue. The chat shows start and end times and duration when history loads. The local profile stores up to 160 markers per chat. These markers never trigger a model turn.
 
 On a trusted phone, open **Orchestrator → Dialogue → Call**. Version 5.1 defaults to **Codex Realtime**. It requires HTTPS, WebRTC and a current Codex install on the gateway. Audio goes to OpenAI. Voice and advisor responses use the gateway profile's limits. Hiding the page ends the call.

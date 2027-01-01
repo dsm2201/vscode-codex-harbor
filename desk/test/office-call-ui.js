@@ -31,8 +31,14 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
   await require('./call-ui').simulate(run)
   try{
     await press('Диалог')
-    await run('window.confirm=()=>true')
+    const greeting='Привет! Я Харбор, твой помощник и координатор специалистов. Чем могу помочь?'
+    await run('window.confirm=()=>true;window.welcomes=[];speechSynthesis.speak=u=>{welcomes.push([u.lang,u.text,testTrack.enabled]);window.intro=u}')
     await press('Позвонить')
+    assert.ok(await until('welcomes.length===1',6000))
+    await run('testPeer.channel.onopen();testPeer.onconnectionstatechange()')
+    assert.deepEqual(await run('welcomes'),[['ru-RU',greeting,false]])
+    assert.equal(await run('document.querySelector("#call-answer").textContent'),greeting)
+    await run('intro.onend()')
     assert.ok(await until('harborOffice.active&&testPeer?.remoteDescription?.sdp==="office-answer"&&testTrack.enabled',5000),
       await run('document.querySelector("#body").innerText'))
     assert.equal(await run('document.querySelector("#call-title").textContent'),'Оркестратор')
@@ -45,6 +51,8 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     assert.ok(await run('document.querySelector("#dialog").open&&!document.querySelector("#call").open&&testTrack.enabled'))
     await press('К звонку')
     assert.ok(await until('document.querySelector("#call").open'))
+    assert.equal(await run('welcomes.length'),1)
+    assert.equal(speech,0)
     emit('transcript/done',{role:'user',text:'Проверь сеть'})
     const message={item:{type:'handoff_request',handoff_id:'request',item_id:'item',input_transcript:'Проверь сеть'}}
     emit('itemAdded',message);emit('itemAdded',message)
@@ -98,6 +106,8 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     assert.ok(await run('document.querySelector('+JSON.stringify(auto)+').checked'))
     await shot(output+'-dispatch',390,844)
     await press('Позвонить')
+    assert.ok(await until('welcomes.length===2',6000))
+    await run('intro.onend()')
     assert.ok(await until('harborOffice.active&&testTrack.enabled',5000))
     emit('itemAdded',message);emit('itemAdded',message)
     assert.ok(await until('document.querySelector("#call-status").textContent==="Жду специалиста"',6000),heard.join(' '))

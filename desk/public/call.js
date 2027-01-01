@@ -36,7 +36,7 @@ function draw(v){
   const review=v.report?.review&&v.report.review!==v.reviewed
   const working=!!(v.report?.working||state?.turnId)
   const unavailable=v.closing||v.disconnected||v.linked&&now-v.ping>6000
-  const quiet=v.muted||pending||unavailable||v.blocked||!v.ready
+  const quiet=v.muted||pending||unavailable||v.blocked||!v.ready||!!v.intro
   if(v.mic)v.mic.enabled=!quiet
   const duration=v.ready?Math.floor((now-v.ready)/1000):0
   const stamp=[Math.floor(duration/60),duration%60].map(n=>String(n).padStart(2,'0')).join(':')
@@ -53,6 +53,8 @@ function draw(v){
     mode='wait';status='Жду подтверждения';detail='Микрофон на паузе. Проверьте запрос в чате.'
   }else if(v.blocked){
     mode='wait';status='Включите звук';detail='Браузер приостановил воспроизведение'
+  }else if(v.intro){
+    mode='speaking';status='Говорю';detail='Приветствие · микрофон на паузе'
   }else if(now<v.speaking){
     mode='speaking';status='Говорю';detail=working&&!v.office?'Задача выполняется на '+v.host:'Можно перебить'
   }else if(working){
@@ -91,7 +93,7 @@ function draw(v){
   const caption=((user?v.report?.user:v.report?.assistant)||'').replace(/\s+([,.!?])/g,'$1').trim()
   const value=caption.length>136?'…'+caption.slice(-135):caption
   changed($('call-you'),user?value:'')
-  changed($('call-answer'),user?'':value)
+  changed($('call-answer'),v.intro?.text||(user?'':value))
   stage.render(mode,v.graph,v.amplitude)
 }
 async function keepAwake(v){
@@ -106,6 +108,7 @@ function stop(message){
   const v=live
   if(!v)return
   live=null
+  if(v.intro){clearTimeout(v.introTimer);v.intro=null;window.speechSynthesis.cancel()}
   clearInterval(v.timer)
   clearTimeout(v.next)
   v.abort.abort()
@@ -146,8 +149,34 @@ async function pulse(v){
   }catch(e){if(live===v)stop(e.message)}
   finally{v.polling=false}
 }
+// Realtime may accept appendSpeech but send silence before the first user turn.
+// Play the welcome locally, once per connected call, outside the advisor.
+function welcome(v){
+  if(!v.office||!v.ready||v!==live||v.greeted||v.blocked||v.closing||v.disconnected)return
+  v.greeted=true
+  const text=window.officeTalk.greeting
+  const finish=failed=>{
+    if(live!==v||!v.intro)return
+    clearTimeout(v.introTimer)
+    v.intro=null
+    if(failed)v.toast(text)
+    draw(v)
+  }
+  try{
+    const u=v.intro=new SpeechSynthesisUtterance(text)
+    u.lang='ru-RU'
+    const voice=speechSynthesis.getVoices().find(i=>i.localService&&/^ru/i.test(i.lang))
+    if(voice)u.voice=voice
+    u.onend=()=>finish(false)
+    u.onerror=()=>finish(true)
+    v.introTimer=setTimeout(()=>{finish(true);speechSynthesis.cancel()},12000)
+    draw(v)
+    speechSynthesis.speak(u)
+  }catch{if(v.intro)finish(true);else v.toast(text)}
+}
 async function sound(v){
   try{await v.audio.play();v.blocked=false}catch{v.blocked=true}
+  welcome(v)
   draw(v)
 }
 // Use the WebRTC receiver for speech, never play transcript deltas through TTS.
@@ -199,6 +228,7 @@ function listen(v){
     v.disconnected=disconnected?v.disconnected||Date.now():0
     if(!v.ready&&channel.readyState==='open'&&pc.remoteDescription&&
        (pc.connectionState==='connected'||['connected','completed'].includes(pc.iceConnectionState)))v.ready=Date.now()
+    welcome(v)
     draw(v)
   }
   channel.onopen=pc.onconnectionstatechange=pc.oniceconnectionstatechange=check

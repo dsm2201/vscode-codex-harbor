@@ -2,6 +2,7 @@
 // A hands-free dispatcher has a separate microphone lifecycle. Never mirror
 // native Codex WebRTC transcript deltas into real user requests.
 ;(()=>{
+  const greeting='Привет! Я Харбор, твой помощник и координатор специалистов. Чем могу помочь?'
   const words=s=>s.toLowerCase().replace(/ё/g,'е').replace(/[.,!…]+/gu,' ').trim().replace(/\s+/g,' ')
   const hang=s=>!s.includes('?')&&/^(?:(?:хара?бор|harbou?r) )?(?:(?:завершить|заверши|закончить|закончи) (?:разговор|вызов|звонок)|продолжай без меня|положи трубку|отключись)$/.test(words(s))
   function create({rpc,hear,info,status,refresh,ask}){
@@ -93,9 +94,12 @@
       window.harborMobile?.silence()
       const v=live={Recognition,entry:rpc({op:'call'}),queue:[]}
       status('Подключаю микрофон')
-      v.entry.then(refresh).catch(()=>{if(live===v)close('Не удалось открыть журнал звонка.')})
+      v.entry.then(()=>{
+        if(live!==v)return
+        if(!v.paused)say(greeting)
+        return refresh()
+      }).catch(()=>{if(live===v)close('Не удалось открыть журнал звонка.')})
       navigator.wakeLock?.request('screen').then(lock=>{if(live===v)v.lock=lock;else void lock.release()}).catch(()=>{})
-      resume(v)
     }
     function pause(){
       const v=live
@@ -116,5 +120,5 @@
     }
     return {start,say,close,pause,interrupt,get active(){return !!live}}
   }
-  window.officeTalk={create,hang}
+  window.officeTalk={create,hang,greeting}
 })()
