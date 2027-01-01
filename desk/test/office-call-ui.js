@@ -25,6 +25,11 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
           starts++
           assert.equal(params.initialItems[0].role,'developer')
           assert.match(params.initialItems[0].text,/Ты Харбор/)
+          if(starts===2){
+            assert.match(params.initialItems[0].text,/Тестослав/)
+            assert.doesNotMatch(params.initialItems[0].text,/Антипример/)
+            console.log('Personal memory reached the next Realtime call before microphone activation')
+          }
           await connection
           emit('sdp',{sdp:'office-answer'});emit('started',{version:'v3'})
           return {}
@@ -98,6 +103,9 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     assert.ok(await until('document.querySelector("#call").open'))
     assert.equal(await run('welcomes.length'),1)
     assert.equal(speech,0)
+    emit('transcript/done',{role:'user',text:'Меня зовут Тестослав'})
+    emit('transcript/done',{role:'assistant',text:'Меня зовут Антипример'})
+    await instance.personal.pending
     emit('transcript/done',{role:'user',text:'Проверь сеть'})
     const message={item:{type:'handoff_request',handoff_id:'request',item_id:'item',input_transcript:'Проверь сеть'}}
     emit('itemAdded',message);emit('itemAdded',message)

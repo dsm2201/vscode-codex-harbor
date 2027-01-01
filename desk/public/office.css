@@ -127,12 +127,15 @@ body:has(>#harbor-office){margin:0;padding:0}
  .of-app .of-compose .of-options:not([open]) summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .of-app .of-welcome{padding:12px 4px;gap:9px}
 }
-@container(max-width:355px){
+@container(max-width:466px){
  .of-app nav.of-row{display:grid;grid-template-columns:repeat(6,1fr);gap:2px}
  .of-app nav button{grid-column:span 2;min-height:32px}
- .of-app nav button:nth-child(n+4){grid-column:span 3}
  .of-app .of-row select{min-width:110px}
 }
+.of-app .of-new-fact{display:grid;gap:8px}
+.of-app .of-new-fact>button{color:var(--a)}
+.of-app .of-personal .of-tag{white-space:nowrap}
+.of-app .of-fact>p{font-size:16px;user-select:text}
 @media (forced-colors:active){.of-app nav button[aria-pressed=true]{border:2px solid Highlight}}
 
 .of-app .of-directory{display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}

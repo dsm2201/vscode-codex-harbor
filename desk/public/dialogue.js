@@ -10,7 +10,7 @@
     const knowledge=label('Знания',use);knowledge.className='of-bell'
     const more=node('details','of-options')
     more.append(node('summary','','Настройки ответа'),chooser.root,knowledge,
-      node('small','','Ответы используют лимиты Codex на этом ПК. В контекст попадут карточки специалистов, последние реплики этого диалога и при включении знаний до шести заметок.'))
+      node('small','','Ответы используют лимиты Codex на этом ПК. В контекст попадут карточки специалистов, последние реплики этого диалога и до шести заметок при включённых знаниях. Личные факты можно настроить во вкладке «Память».'))
     let seen='',rows=[],older,lastAsked,inflight,reading=false,sending=false,discuss,selected,modeSeq=0
     const controls=box(more)
     const context=node('div','of-chat-context')

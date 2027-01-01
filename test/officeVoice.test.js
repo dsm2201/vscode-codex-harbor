@@ -78,6 +78,40 @@ function fixture(t,opts={}){
     return {start,v,emit,handoff,asked,log,profile,role,office,desk,id,calls,out,root,stops:()=>stops,
         expire:()=>{valid=false;},release:()=>release(),send:m=>capture(m)};
 }
+test("memory reaches the next call without learning from other threads, partial input or assistant speech",async t=>{
+    const f=fixture(t);
+    f.office.personal.codec=async(_,value)=>value;
+    const memory=(operation,extra={})=>f.office.handle({op:"personal",operation,...extra},"desktop",()=>true);
+    await memory("toggle",{enabled:true,revision:"new"});
+    await f.start();
+    f.emit("transcript/delta",{role:"user",text:"Меня зовут Черновик"});
+    f.emit("transcript/done",{threadId:"other",role:"user",text:"Предпочитаю чужое"});
+    f.emit("transcript/done",{role:"assistant",text:"Люблю абрикосы"});
+    f.emit("transcript/done",{role:"user",text:"Меня зовут Тестослав. У меня две студии."});
+    f.emit("transcript/done",{role:"user",text:"Меня зовут Тестослав. У меня две студии."});
+    f.handoff("Я предпочитаю короткие ответы.");
+    await f.office.advisor.pending;
+    const profile=await memory("read");
+    assert.deepEqual(profile.items.map(x=>x.text),["Тестослав","У меня две студии","Я предпочитаю короткие ответы"]);
+    assert.equal(f.asked.length,1);
+    assert.ok(f.asked[0].prompt.includes("Тестослав"));
+    f.v.stop();
+    const nextCall=async()=>{
+        const v=new OfficeVoice(f.office,"trusted",()=>true,f.v.create);
+        await v.start({sdp,knowledge:false});
+        const start=f.calls.findLast(([method])=>method===prefix+"start")[1];
+        v.stop();
+        return start.initialItems[0].text;
+    };
+    const intro=await nextCall();
+    assert.match(intro,/Тестослав/);
+    assert.match(intro,/две студии/);
+    assert.match(intro,/короткие ответы/);
+    assert.doesNotMatch(intro,/Черновик|абрикосы|чужое/);
+    await memory("delete",{revision:profile.revision,id:profile.items[0].id});
+    assert.doesNotMatch(await nextCall(),/Тестослав/);
+    assert.equal(f.office.vault.search("Тестослав").hits.length,0);
+});
 test("office voice requires v3, an authenticated account, no MCP, a temporary read-only thread and all negotiation events",async t=>{
     const f=fixture(t,{delayed:true});
     const pending=f.start();await next();

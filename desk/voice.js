@@ -46,7 +46,9 @@ class Voice {
     this.expire(v,32000)
     try{
       const {OfficeVoice}=require('../lib/officeVoice')
-      v.session=new OfficeVoice(office,device,allowed)
+      // An accepted final transcript can finish saving after hangup, but
+      // only while the original trusted session and office are still valid.
+      v.session=new OfficeVoice(office,device,allowed,undefined,valid)
       const result=await v.session.start(p)
       if(!allowed()||signal.aborted||!result?.sdp)fail(lost)
       v.live=true

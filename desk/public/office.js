@@ -59,7 +59,7 @@
       for(const [text,value] of items)select.add(new Option(text,value))
       if(items.some(([,v])=>v===old))select.value=old
     }
-    const tabs=[['chat','Диалог'],['jobs','Поручения'],['roles','Специалисты'],['knowledge','Знания'],['money','Финансы']]
+    const tabs=[['chat','Диалог'],['jobs','Поручения'],['roles','Специалисты'],['knowledge','Знания'],['personal','Память'],['money','Финансы']]
     for(const [id,title] of tabs){
       const b=button(title,()=>show(id));b.dataset.page=id;switcher.append(b)
     }
@@ -211,8 +211,67 @@
         entering.catch(e=>{if(alive)notice(e.message)})
       }
       else if(id==='knowledge')knowledge.render(note?.text,note?.id).catch(e=>notice(e.message))
+      else if(id==='personal')personalPage().catch(e=>{if(active('personal'))notice(e.message)})
       else if(id==='money')finance().catch(e=>notice(e.message))
       else drawJobs()
+    }
+    let memoryPage=0
+    async function personalPage(){
+      const visit=++memoryPage
+      const visible=()=>active('personal')&&visit===memoryPage
+      const names={name:'Как обращаться',business:'Работа и бизнес',preference:'Предпочтения'}
+      const state=await rpc({op:'personal',operation:'read'})
+      if(!visible())return
+      function draw(data){
+        if(!visible())return
+        const title=node('article','of-card of-personal')
+        const intro=node('small','','Доступна на этом ПК и доверенных устройствах профиля. При включении факты получает модель. Переписка хранится отдельно.')
+        const list=node('section','of-results')
+        const count=node('span','of-tag',data.items.length+' из '+data.limit)
+        const change=async(action,patch={},text='Изменения сохранены')=>{
+          const fresh=await rpc({op:'personal',operation:action,revision:data.revision,...patch})
+          if(visible()){draw(fresh);notice(text)}
+        }
+        const toggle=button(data.enabled?'Выключить память':'Включить память',()=>change('toggle',{enabled:!data.enabled},
+          data.enabled?'Записи сохранены. Автосбор и использование выключены.':'Память включена для новых сообщений.'),data.enabled?'':'of-accent')
+        const tools=box(toggle,button('Обновить',()=>show('personal')))
+        title.append(box(node('strong','','Личная память'),count),
+          node('p','',data.enabled?'Запоминаю имя, работу и предпочтения из диалога и звонков.':'Выключена. Harbor не запоминает новые факты и не использует записи из списка.'),
+          tools,intro)
+        if(calls?.active||talk?.active)title.append(node('small','','Изменения применятся к следующему звонку.'))
+        function editor(card,item){
+          const kind=node('select')
+          options(kind,Object.entries(names).map(([v,k])=>[k,v]))
+          kind.value=item?.kind||(data.items.some(x=>x.kind==='name')?'preference':'name')
+          const value=node('textarea')
+          value.rows=2;value.maxLength=160;value.value=item?.text||''
+          value.autocomplete='off'
+          const example=()=>{value.placeholder={name:'Только имя',business:'Я занимаюсь дизайном',preference:'Мне удобнее короткие ответы'}[kind.value]}
+          kind.onchange=example;example()
+          card.replaceChildren(label('Категория',kind),label('Факт',value),node('small','','До 160 знаков. Не указывай пароли, адреса или реквизиты.'),
+            box(button('Сохранить',()=>change('save',{id:item?.id,kind:kind.value,text:value.value.trim()}),'of-accent'),
+              button('Отмена',()=>draw(data))))
+          value.focus()
+        }
+        if(data.items.length<data.limit){
+          const add=node('div','of-new-fact')
+          add.append(button('+ Добавить факт',()=>editor(add)))
+          title.append(add)
+        }else title.append(node('small','','Память заполнена. Чтобы добавить факт, освободи место.'))
+        if(!data.items.length)list.append(node('p','of-empty','Пока нет записей. Например, скажи «Меня зовут Антон» или «Я предпочитаю ответы по пунктам».'))
+        for(const item of data.items){
+          const card=node('article','of-card of-fact')
+          card.append(box(node('strong','',names[item.kind]),node('small','',time(item.at))),
+            node('p','',item.text),box(button('Изменить',()=>editor(card,item)),button('Удалить',()=>{
+              card.replaceChildren(node('strong','','Удалить из памяти?'),node('p','',item.text),
+                node('small','','Исходные сообщения останутся в истории.'),
+                box(button('Да, удалить',()=>change('delete',{id:item.id},'Запись удалена из памяти.'),'of-danger'),button('Отмена',()=>draw(data))))
+            })))
+          list.append(card)
+        }
+        view.replaceChildren(title,list)
+      }
+      draw(state)
     }
     function drawJobs(){
       const key=JSON.stringify([model.jobs,model.roles])
