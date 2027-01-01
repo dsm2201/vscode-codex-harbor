@@ -11,6 +11,13 @@ const prefix="thread/realtime/";
 const sdp="v=0\r\nm=audio 9\r\nm=application 9\r\nfixture-offer";
 const question="Уточни, где проект Маяк";
 const tip="Проверить подключение в режиме чтения";
+test("Harbor introduces its own specialists on a voice handoff without sending any jobs",async t=>{
+    const f=fixture(t);
+    await f.start();
+    f.handoff("Харбор, что ты умеешь?");f.handoff("Харбор, что ты умеешь?");
+    assert.equal(f.log.length,1);assert.match(f.log[0],/Я Харбор.*Поддержка/);
+    assert.equal(f.asked.length,0);
+});
 function fixture(t,opts={}){
     const root=fs.mkdtempSync(path.join(os.tmpdir(),"harbor-voice-test-"));
     const profile={id:"test",home:root,email:"test@example.invalid"};
@@ -83,6 +90,9 @@ test("office voice requires v3, an authenticated account, no MCP, a temporary re
     assert.equal(cfg.clientManagedHandoffs,true);assert.equal(cfg.flushTranscriptTailOnSessionEnd,false);
     assert.equal(cfg.includeStartupContext,false);assert.equal(cfg.outputModality,"audio");
     assert.equal(cfg.transport.type,"webrtc");
+    for(const text of [cfg.prompt,cfg.realtimeStartInstructions]){
+        assert.match(text,/Ты Харбор/);assert.match(text,/Поддержка/);assert.ok(!text.includes(f.root));
+    }
     assert.equal(f.office.storage.rows().length,1);
     f.send({id:9,method:"item/tool/call",params:{threadId:f.id}});
     assert.equal(f.out.at(-1).error.code,-32601);

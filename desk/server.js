@@ -37,7 +37,11 @@ function serverFor(desk,dir=storage,mobile=null){
   const timer=setInterval(()=>{
     desk.sweep()
     if(mobile?.mode==='trusted'&&mobile.enabled&&mobile.root&&workers&&!workers.paused&&!workers.changing){
-      try{void getOffice().vault.maintain()}catch{/* Independent of the live chat transport. */}
+      try{
+        const o=getOffice()
+        void o.catalog.refresh(()=>office===o&&!workers.paused&&!workers.changing,false,true)
+        void o.vault.maintain()
+      }catch{/* Independent of the live chat transport. */}
     }
     if(mobile)return
     let names

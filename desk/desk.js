@@ -491,6 +491,13 @@ class Host {
       bridge.write({id:m.id,error:{code:-32601,message:'Unsupported client request'}})
     })
   }
+  async specialists(cursor,profile){
+    await this.bridge.open()
+    const gen=this.bridge.generation
+    const r=await this.bridge.call('handoff/specialists',{cursor,profile},16000)
+    if(this.bridge.generation!==gen||!this.bridge.connected)bad('Подключение сменилось.')
+    return r
+  }
   async list(p){
     await this.bridge.open(!!p.force)
     const params={limit:45,archived:false,sourceKinds:['cli','vscode','appServer']}

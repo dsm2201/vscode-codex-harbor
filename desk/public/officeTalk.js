@@ -178,7 +178,7 @@
         },failed=>{
           v.speaking=v.intro=null
           if(failed)info('Не удалось воспроизвести приветствие.')
-          resume(v)
+          setTimeout(()=>resume(v),failed?0:180)
         })
       }else resume(v)
       navigator.wakeLock?.request('screen').then(lock=>{if(live===v)v.lock=lock;else void lock.release()}).catch(()=>{})

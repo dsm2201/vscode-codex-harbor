@@ -22,7 +22,7 @@ for(const file of ["readme.md","changelog.md","THIRD_PARTY.md","assets/harbor.pn
     "lib/exchange.js","lib/chatFiles.js","lib/outcomes.js","lib/deskFeed.js","lib/mobile.js","lib/mobileTrust.js","lib/mobilePush.js","lib/pushBundle.js","lib/pushBundle.LICENSE",
     "desk/public/sw.js","desk/public/manifest.webmanifest","desk/public/mobile.js","desk/public/speech.js","desk/public/harbor-192.png","desk/public/harbor-512.png",
     "lib/deskVoice.js","desk/voice.js","desk/public/call.js","desk/public/call.css",
-    "lib/officeVoice.js","lib/welcomeAudio.js","lib/welcome.wav","lib/voiceDispatch.js","lib/callGraph.js","desk/public/callStage.js",
+    "lib/chatDirectory.js","lib/chatSpecialists.js","lib/officeVoice.js","lib/welcomeAudio.js","lib/welcome.wav","lib/voiceDispatch.js","lib/callGraph.js","desk/public/callStage.js",
     "lib/callLog.js","lib/office.js","lib/officePanel.js","lib/googleSetup.js","lib/finance.js",
     "lib/modelPolicy.js","lib/specialistCard.js","lib/officeAdvisor.js","lib/advisorRunner.js","lib/skillReader.js","lib/skillReaderBundle.js",
     "lib/knowledgeVault.js","lib/knowledgeSource.js","lib/knowledgeIndex.js","lib/knowledgeWorker.js","lib/knowledgeMap.js","lib/knowledgeSetup.js","lib/obsidianView.js",

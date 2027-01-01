@@ -134,3 +134,7 @@ body:has(>#harbor-office){margin:0;padding:0}
  .of-app .of-row select{min-width:110px}
 }
 @media (forced-colors:active){.of-app nav button[aria-pressed=true]{border:2px solid Highlight}}
+
+.of-app .of-directory{display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}
+.of-app .of-directory small{display:block;line-height:1.55}
+.of-app .of-directory p:empty{display:none}

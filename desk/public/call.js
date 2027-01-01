@@ -155,15 +155,20 @@ async function pulse(v){
 function welcome(v){
   if(!v.player)return v.toast('В этом браузере приветствие недоступно.')
   v.intro={text:window.officeTalk.greeting}
-  v.player.play(state=>{
-    v.introBlocked=state==='blocked'
-    v.intro.started=!v.introBlocked
-    draw(v)
-  },failed=>{
-    v.intro=null
-    v.introBlocked=false
-    if(failed)v.toast('Не удалось воспроизвести приветствие.')
-    draw(v)
+  return new Promise(resolve=>{
+    v.abort.signal.addEventListener('abort',resolve,{once:true})
+    v.player.play(state=>{
+      v.introBlocked=state==='blocked'
+      v.intro.started=!v.introBlocked
+      draw(v)
+    },failed=>{
+      v.intro=null
+      v.introBlocked=false
+      if(failed)v.toast('Не удалось воспроизвести приветствие.')
+      draw(v)
+      // Let the device drain the last rendered samples before switching modes.
+      setTimeout(resolve,failed?0:180)
+    })
   })
 }
 async function sound(v){
@@ -217,7 +222,7 @@ function listen(v){
     if(pc.connectionState==='failed'||pc.iceConnectionState==='failed')return lost()
     const disconnected=pc.connectionState==='disconnected'||pc.iceConnectionState==='disconnected'
     v.disconnected=disconnected?v.disconnected||Date.now():0
-    if(!v.ready&&channel.readyState==='open'&&pc.remoteDescription&&
+    if(!v.ready&&v.captureReady&&channel.readyState==='open'&&pc.remoteDescription&&
        (pc.connectionState==='connected'||['connected','completed'].includes(pc.iceConnectionState)))v.ready=Date.now()
     draw(v)
   }
@@ -245,7 +250,7 @@ function listen(v){
     if(live!==v||track.kind!=='audio')return
     track.onended=closed
     v.audio.srcObject=new MediaStream([track])
-    void sound(v)
+    if(v.captureReady)void sound(v)
   }
   return check
 }
@@ -301,21 +306,36 @@ async function connect({s,office,player,toast,name,title,route,params,send,mount
   changed($('call-title'),title)
   refresh()
   show(v)
-  if(office)welcome(v)
+  const intro=office?welcome(v):null
   void keepAwake(v)
   v.timer=setInterval(()=>tick(v),300)
   try{
-    const stream=await navigator.mediaDevices.getUserMedia({video:false,
-      audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}})
-    if(live!==v){stream.getTracks().forEach(t=>t.stop());return}
-    v.stream=stream
-    v.mic=stream.getAudioTracks()[0]
-    v.mic.enabled=false
-    v.player?.unlock()
-    v.mic.onended=()=>{if(live===v)stop('Микрофон отключён. Звонок завершён.')}
     const pc=v.pc=new RTCPeerConnection({iceServers:[]})
-    pc.addTrack(v.mic,stream)
+    // Negotiate an empty sender while the recording plays. Merely muting
+    // an already acquired track still switches iOS into the capture mode.
+    const sender=intro&&pc.addTransceiver?.('audio',{direction:'sendrecv'}).sender
+    const capture=async()=>{
+      if(intro)await intro
+      if(live!==v||v.closing||document.hidden)return
+      const stream=await navigator.mediaDevices.getUserMedia({video:false,
+        audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}})
+      if(live!==v){stream.getTracks().forEach(t=>t.stop());return}
+      v.stream=stream
+      v.mic=stream.getAudioTracks()[0]
+      v.mic.enabled=false
+      v.mic.onended=()=>{if(live===v)stop('Микрофон отключён. Звонок завершён.')}
+      if(sender)await sender.replaceTrack(v.mic)
+      else pc.addTrack(v.mic,stream)
+      if(live!==v)return
+      v.captureReady=true
+      if(v.audio.srcObject)void sound(v)
+    }
+    if(!sender)await capture()
+    if(live!==v)return
     const check=listen(v)
+    if(sender)void capture().then(check).catch(()=>{
+      if(live===v)stop('Микрофон недоступен. Проверьте разрешение в браузере.')
+    })
     await pc.setLocalDescription(await pc.createOffer())
     if(live!==v)return
     v.started=true
@@ -328,7 +348,7 @@ async function connect({s,office,player,toast,name,title,route,params,send,mount
     check()
   }catch(error){
     if(live!==v)return
-    stop(!v.mic?'Нет доступа к микрофону. Проверьте разрешение в браузере.':
+    stop(!v.mic&&!intro?'Нет доступа к микрофону. Проверьте разрешение в браузере.':
       error.name==='Error'?error.message:'Не удалось установить голосовую связь. Проверьте сеть и обновите Codex.')
   }
 }

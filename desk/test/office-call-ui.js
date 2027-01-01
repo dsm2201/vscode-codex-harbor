@@ -38,6 +38,12 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     await run('('+function(){
       window.confirm=()=>true
       window.welcomes=[]
+      window.captureTimes=[]
+      const capture=navigator.mediaDevices.getUserMedia
+      navigator.mediaDevices.getUserMedia=(...args)=>{captureTimes.push(performance.now());return capture(...args)}
+      RTCPeerConnection.prototype.addTransceiver=function(){
+        return {sender:{replaceTrack:async track=>{this.attached=track}}}
+      }
       window.synthCalls=0
       speechSynthesis.speak=()=>{synthCalls++}
       const start=window.originalStart=AudioBufferSourceNode.prototype.start
@@ -52,7 +58,7 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
             meter.getFloatTimeDomainData(samples)
             item.peak=Math.max(item.peak,...samples)
           },40)
-          this.addEventListener('ended',()=>clearInterval(timer))
+          this.addEventListener('ended',()=>{item.end=performance.now();clearInterval(timer)})
         }
         return start.apply(this,args)
       }
@@ -69,12 +75,13 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     assert.equal(await run('welcomes[0].mic||synthCalls>0'),false)
     assert.equal(await run('document.querySelector("#call-answer").textContent'),greeting)
     console.log('Welcome audio before connection',await run('welcomes[0]'))
-    assert.ok(await until('!testPeer.remoteDescription&&!testTrack.enabled',2000))
+    assert.ok(await until('!testPeer.remoteDescription&&!captureTimes.length',2000))
     allowConnection()
-    assert.ok(await until('!!testPeer.remoteDescription&&!testTrack.enabled',3000))
+    assert.ok(await until('!!testPeer.remoteDescription&&!captureTimes.length',3000))
     await run('testPeer.channel.onopen();testPeer.onconnectionstatechange()')
-    assert.ok(await until('harborOffice.active&&testPeer?.remoteDescription?.sdp==="office-answer"&&testTrack.enabled',12000),
+    assert.ok(await until('harborOffice.active&&testPeer?.remoteDescription?.sdp==="office-answer"&&window.testTrack?.enabled',12000),
       await run('document.querySelector("#body").innerText'))
+    assert.ok(await run('captureTimes.length===1&&captureTimes[0]>welcomes[0].end&&testPeer.attached===testTrack'))
     assert.equal(await run('document.querySelector("#call-title").textContent'),'Оркестратор')
     assert.ok(await until('document.querySelector("#call-points").children.length>1'))
     await click('#call-map')
@@ -149,10 +156,10 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     }.toString()+')()')
     await press('Позвонить')
     assert.ok(await until('document.querySelector("#call-status").textContent==="Включите звук"',6000))
-    assert.ok(await until('welcomes.length===1&&!testTrack.enabled&&!!testPeer.remoteDescription&&!document.querySelector("#call-action").hidden',4000))
+    assert.ok(await until('welcomes.length===1&&captureTimes.length===1&&!!testPeer.remoteDescription&&!document.querySelector("#call-action").hidden',4000))
     await run('window.enableSound=true;document.querySelector("#call-action").click()',true)
-    assert.ok(await until('harborOffice.active&&testTrack.enabled',12000))
-    assert.equal(await run('welcomes.length===2&&welcomes[1].peak>0.01&&!synthCalls'),true)
+    assert.ok(await until('harborOffice.active&&captureTimes.length===2&&testTrack.enabled',12000))
+    assert.equal(await run('welcomes.length===2&&welcomes[1].peak>0.01&&!synthCalls&&captureTimes[1]>welcomes[1].end'),true)
     emit('itemAdded',message);emit('itemAdded',message)
     assert.ok(await until('document.querySelector("#call-status").textContent==="Жду специалиста"',6000),heard.join(' '))
     assert.equal(count(),3)
@@ -163,6 +170,12 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     await click('#call-end')
     assert.ok(await until('!harborCall.active&&!harborOffice.active',4500))
     assert.equal(starts,2);assert.equal(count(),3)
+    await run(dial,true)
+    assert.ok(await until('welcomes.length===3&&welcomes[2].peak>0.01',3500))
+    await click('#call-end')
+    await pause(350)
+    assert.ok(await run('!harborCall.active&&captureTimes.length===2'))
+    console.log('No capture during welcome or after early hang up')
     console.log('Opt-in Realtime dispatch, duplicate event, automatic result and hang up passed')
     console.log('Office WebRTC, live search, graph toggle, fold, explicit proposal, no resend, hang up passed')
   }finally{

@@ -49,6 +49,8 @@
       if(!s)clearReview()
     }}):null
     pause.hidden=interrupt.hidden=true
+    const chatLabel=r=>r.chat?r.chat.label+' · '+r.id.slice(-5):r.name
+    let renderDirectory
     const hostName=id=>model.hosts.find(h=>h.id===id)?.name||'ПК недоступен'
     const options=(select,items,first)=>{
       const old=select.value
@@ -186,6 +188,7 @@
       if(page==='jobs'||page==='chat')drafts[page]=draft?.proposal?'':line.value
       if(page==='chat'&&page!==id)dialogue.leave()
       clearReview();notice('')
+      renderDirectory=null
       page=id;revision=''
       knowledge.reset()
       composer.hidden=id!=='jobs'&&id!=='chat'
@@ -195,7 +198,7 @@
       line.placeholder=id==='chat'?'Спроси Harbor или опиши задачу':'Чем заняться? Например, «Помощник, проверь связь»'
       line.value=drafts[id]||''
       follow=null;role.value=''
-      if(model.roles.length)options(role,model.roles.map(r=>[r.name,r.key]),id==='chat'?'Все специалисты':'Автовыбор')
+      options(role,model.roles.map(r=>[chatLabel(r),r.key]),id==='chat'?'Все специалисты':'Автовыбор')
       for(const b of switcher.children)b.setAttribute('aria-pressed',String(b.dataset.page===id))
       view.replaceChildren()
       view.scrollTop=0
@@ -263,7 +266,8 @@
           try{automatic.checked=!!data.dispatchScope&&localStorage.getItem(dispatchKey())==='on'}catch{}
           updateMode()
         }
-        if(rolesChanged)options(role,data.roles.map(r=>[r.name,r.key]),page==='chat'?'Все специалисты':'Автовыбор')
+        if(renderDirectory&&(rolesChanged||JSON.stringify([data.directory,data.excluded])!==JSON.stringify([previous?.directory,previous?.excluded])))renderDirectory()
+        if(rolesChanged)options(role,data.roles.map(r=>[chatLabel(r),r.key]),page==='chat'?'Все специалисты':'Автовыбор')
         where.textContent=data.jobs.filter(pending).length+' в работе'
         const spoken=new Set()
         if(previous)for(const j of data.jobs){
@@ -333,16 +337,58 @@
             topics:topics.value.split(',').map(t=>t.trim()).filter(Boolean),choice:picker.read()})
           await refresh();show('jobs')
         },'of-accent'))
-      view.replaceChildren(form)
-      for(const r of model.roles){
+      renderDirectory=null
+      if(edit){
+        if(edit.chat){host.disabled=true;filter.disabled=true;filter.parentElement.hidden=true;chat.disabled=true}
+        form.append(button('Назад к чатам',()=>rolesPage()))
+        view.replaceChildren(form)
+      }else{
+        const list=node('div','of-directory'),status=node('small'),query=field('Найти чат, компьютер или навык')
+        const manual=node('details','of-expertise')
+        manual.append(node('summary','','Настроить привязку вручную'),form)
+        const tools=box(query,button('Обновить',async()=>{await rpc({op:'rescan'});await refresh()}))
+        view.replaceChildren(tools,status,list,manual)
+        query.oninput=renderDirectory=()=>{
+          const states=Object.entries(model.directory||{})
+          const missing=states.filter(([,state])=>state==='offline').map(([key])=>hostName(key))
+          status.textContent='Рабочих чатов · '+model.roles.length+(states.some(([,s])=>s==='loading')?' · обновляю…':'')+
+            (missing.length?' · проверьте связь и версию Harbor на '+missing.join(', ')+'. Список может быть устаревшим.':'')
+          list.replaceChildren()
+          const token=query.value.trim().toLowerCase()
+          for(const r of model.roles){
+            if(token&&![chatLabel(r),r.description,...r.aliases,...r.topics||[],...r.chat?.skills||[],...r.chat?.learned||[]].join(' ').toLowerCase().includes(token))continue
+            showCard(list,r)
+          }
+          if(model.excluded?.length){
+            const hidden=node('details','of-expertise')
+            hidden.append(node('summary','','Исключены из поручений · '+model.excluded.length))
+            for(const r of model.excluded)hidden.append(button('Вернуть · '+chatLabel(r),async()=>{
+              await rpc({op:'restoreRole',key:r.key,revision:r.revision});await refresh()
+            }))
+            list.append(hidden)
+          }
+        }
+        renderDirectory()
+      }
+      function showCard(list,r){
         const el=node('article','of-card')
         let armed=false
-        el.append(node('strong','',r.name),node('p','',hostName(r.host)+' · '+r.title),node('p','',r.description),node('small','',r.aliases.join(' · ')),
+        el.append(node('strong','',r.chat?r.title:r.name),
+          node('small','',hostName(r.host)+' · '+(r.chat?(r.chat.project||'Чат')+' · '+r.id.slice(-5):r.title)))
+        if(r.chat){
+          const info=[r.chat.automatic?'Автоматически':r.name!==r.title?'Имя для обращения · '+r.name:'Настроено вручную']
+          if(r.chat.versions)info.push('Прежних версий · '+r.chat.versions)
+          if(r.chat.external)info.push('Чатов только для опыта · '+r.chat.external)
+          if(r.chat.skills.length)info.push('Навыки проекта · '+r.chat.skills.join(', '))
+          if(r.chat.learned.length)info.push('Опыт чата · '+r.chat.learned.join(', '))
+          for(const line of info)el.append(node('small','',line))
+        }
+        el.append(node('p','',r.description),node('small','',r.aliases.join(' · ')),
           box(button('Изменить',()=>rolesPage(r)),button('Убрать',async()=>{
-            if(!armed){armed=true;return notice('Нажми «Убрать» ещё раз, чтобы удалить привязку. История чата сохранится.')}
+            if(!armed){armed=true;return notice(r.chat?'Нажми «Убрать» ещё раз, чтобы исключить чат из поручений. Его можно вернуть.':'Нажми «Убрать» ещё раз, чтобы удалить привязку. История чата сохранится.')}
             await rpc({op:'remove',key:r.key,revision:r.revision});await refresh();show('roles')
           })))
-        view.append(el)
+        list.append(el)
       }
       if(edit&&host.value===edit.host){
         options(chat,[[edit.title+' · '+edit.id.slice(-5),edit.id]])
@@ -370,7 +416,7 @@
         notice('')
         if(result.choose){
           review.append(node('b','','Кому передать?'))
-          for(const r of result.choose)review.append(button(r.name+' · '+hostName(r.host),()=>{
+          for(const r of result.choose)review.append(button(r.chat?chatLabel(r):r.name+' · '+hostName(r.host),()=>{
             role.value=r.key;follow=null;return request(text,r.key)
           }))
           talk?.say('Кому передать? '+result.choose.map(r=>r.name).join(', '))
@@ -378,7 +424,7 @@
           return
         }
         const kind={queue:'В очередь',steer:'Уточнить',send:'Отправить'}[result.action]
-        const desc=kind+' · '+result.role.name+' · '+hostName(result.role.host)
+        const desc=kind+' · '+(result.role.chat?chatLabel(result.role):result.role.name+' · '+hostName(result.role.host))
         const ok=button(kind,()=>commit(result),'of-accent')
         draft=result
         review.append(node('b','',desc),node('small','',(result.moved?'Продолжение · ':'')+result.role.title),node('p','',result.text))

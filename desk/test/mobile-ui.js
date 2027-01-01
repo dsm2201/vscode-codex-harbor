@@ -362,6 +362,17 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk
   if(!await run('!!window.listener'))await run('[...document.querySelectorAll("#body button")].find(b=>b.textContent==="Включить звук").click()',true)
   assert.ok(await until('!!window.listener&&window.harborOffice.active',10000),await run(body+'.innerText'))
   await press('Завершить')
+  const before=bridge.call.bind(bridge)
+  bridge.call=async(method,p)=>method==='handoff/specialists'?{profile:'1'.repeat(64),data:[
+    {...target,title:'Test dispatch',group:'a'.repeat(64)},
+    {...target,id:'00000000-0000-4000-8000-000000000022',title:'Новый чат сада',skills:['garden'],group:'b'.repeat(64)}
+  ]}:before(method,p)
+  await press('Специалисты')
+  await press('Обновить')
+  await expect('Новый чат сада')
+  await expect('Навыки проекта · garden')
+  await checkWidth()
+  await shot(output+'-chat-directory',360,790)
   await click('#dismiss')
   await pause(100)
   assert.equal(count(),3)
