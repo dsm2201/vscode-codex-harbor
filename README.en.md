@@ -94,7 +94,13 @@ Both displays start off. «Карта здесь» controls only this client. «
 
 Direct calls use Codex voice. Say «Завершить звонок» as a standalone command to end the call. Jobs continue. The chat shows start and end times and duration when history loads. The local profile stores up to 160 markers per chat. These markers never trigger a model turn.
 
-The Orchestrator uses Russian browser dictation and speech synthesis where supported. Device speech services may process spoken input and replies. Use text if speech is unavailable. Say «Статус», «Повтори», «Говори короче», «Говори подробнее» or «Уточни…». Confirm short messages with «Отправить». Long messages and financial writes require a tap. Hiding the page ends the call.
+On a trusted phone, open **Orchestrator → Dialogue → Call**. Version 5.1 defaults to **Codex Realtime**. It requires HTTPS, WebRTC and a current Codex install on the gateway. Audio goes to OpenAI. Voice and advisor responses use the gateway profile's limits. Hiding the page ends the call.
+
+Choose a specialist and the knowledge setting before calling. The selection applies for the call. Questions routed to the Orchestrator and their answers stay in Dialogue. Tap **Проверить поручение** to review the chat and message. Dispatch requires confirmation on screen. **К чату** folds the call inside Harbor. **К звонку** restores it. Jobs shows the call markers.
+
+The wave responds to speech. Tap a dot or label in the square map to highlight connections and read the full name. Tap again to see captions. **Карта** remembers the call display preference in this browser. Knowledge search, the Knowledge tab and Obsidian have independent controls. Direct calls show the computer and chat. An exact match to one specialist lets the map highlight their topics using a local index. This display does not create an advisor question or invoke another model.
+
+If Realtime is unavailable, choose **Диктовка и озвучка браузера** under call mode in Dialogue's response settings. Device speech services may process spoken input and replies in this mode. Say «Статус», «Повтори», «Говори короче», «Говори подробнее» or «Уточни…». Confirm short messages with «Отправить». Long messages and financial writes require a tap.
 
 On a trusted iPhone, use Settings → «Вызов через Siri». Add an open chat or Orchestrator. Copy the link into an Open URLs action in Shortcuts and ask Siri to run it by name. Unlock and confirm the call. The opaque link requires Tailscale and the original trusted browser. Safari and the Home Screen app can have separate storage. Create the shortcut in Safari if iOS opens it there.
 

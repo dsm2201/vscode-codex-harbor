@@ -12,34 +12,7 @@ module.exports=async({bridge,run,click,resize,until,shot,output,pause})=>{
     if(p.op==='stop')return {stopped:true}
     return status
   }
-  await run('window.savedPeer=window.RTCPeerConnection;window.savedMedia=navigator.mediaDevices.getUserMedia')
-  await run('('+function(){
-    window.awake=0
-    Object.defineProperty(navigator,'wakeLock',{configurable:true,value:{async request(kind){
-      if(kind!=='screen')throw Error('wrong lock')
-      window.awake++
-      return {async release(){window.awake--}}
-    }}})
-    navigator.mediaDevices.getUserMedia=async()=>{
-      const track=window.testTrack={enabled:true,stop(){this.stopped=true}}
-      return {getTracks:()=>[track],getAudioTracks:()=>[track]}
-    }
-    window.RTCPeerConnection=class{
-      constructor(){window.testPeer=this}
-      createDataChannel(){return this.channel={readyState:'connecting'}}
-      addTrack(){}
-      async createOffer(){return {sdp:'v=0\r\nm=audio 9\r\nm=application 9'}}
-      async setLocalDescription(v){this.localDescription=v}
-      async setRemoteDescription(v){
-        this.remoteDescription=v
-        this.connectionState='connected'
-        this.channel.readyState='open'
-        this.channel.onopen()
-      }
-      getStats(){return new Map()}
-      close(){this.closed=true}
-    }
-  }.toString()+')()')
+  await module.exports.simulate(run)
   try{
     await click('.hd-card .call-phone')
     assert.ok(await run('document.title==="Codex Harbor"&&document.querySelector("#call").open&&document.querySelector("#call-name").textContent==="Разговор с Harbor"'))
@@ -47,6 +20,12 @@ module.exports=async({bridge,run,click,resize,until,shot,output,pause})=>{
     assert.equal(await run('testTrack.enabled&&testPeer.remoteDescription.sdp==="test-answer"'),true)
     assert.equal(await run('awake'),1)
     await shot(output+'-call',390,844)
+    assert.ok(await run('document.querySelector("#call-scene").clientWidth===document.querySelector("#call").clientWidth&&document.querySelector("#call-scene").clientHeight===390'))
+    assert.ok(await run('document.querySelector("#call-points").children.length===3&&document.querySelector("#call-wave").width>1'))
+    await click('#call-map')
+    assert.ok(await run('document.querySelector("#call-scene").hidden&&!document.querySelector("#call-points").children.length&&testTrack.enabled&&!testPeer.closed'))
+    await click('#call-map')
+    assert.ok(await run('!document.querySelector("#call-scene").hidden&&testTrack.enabled'))
     await click('#call-mute')
     assert.equal(await run('testTrack.enabled'),false)
     await click('#call-mute')
@@ -107,4 +86,35 @@ module.exports=async({bridge,run,click,resize,until,shot,output,pause})=>{
     await run('harborCall.stop();delete navigator.wakeLock;window.RTCPeerConnection=window.savedPeer;navigator.mediaDevices.getUserMedia=window.savedMedia')
     bridge.call=original
   }
+}
+
+module.exports.simulate=async run=>{
+  await run('window.savedPeer=window.RTCPeerConnection;window.savedMedia=navigator.mediaDevices.getUserMedia')
+  await run('('+function(){
+    window.awake=0
+    Object.defineProperty(navigator,'wakeLock',{configurable:true,value:{async request(kind){
+      if(kind!=='screen')throw Error('wrong lock')
+      window.awake++
+      return {async release(){window.awake--}}
+    }}})
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const track=window.testTrack={enabled:true,stop(){this.stopped=true}}
+      return {getTracks:()=>[track],getAudioTracks:()=>[track]}
+    }
+    window.RTCPeerConnection=class{
+      constructor(){window.testPeer=this}
+      createDataChannel(){return this.channel={readyState:'connecting'}}
+      addTrack(){}
+      async createOffer(){return {sdp:'v=0\r\nm=audio 9\r\nm=application 9'}}
+      async setLocalDescription(v){this.localDescription=v}
+      async setRemoteDescription(v){
+        this.remoteDescription=v
+        this.connectionState='connected'
+        this.channel.readyState='open'
+        this.channel.onopen()
+      }
+      getStats(){return new Map()}
+      close(){this.closed=true}
+    }
+  }.toString()+')()')
 }

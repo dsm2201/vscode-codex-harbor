@@ -184,7 +184,19 @@
       if(inProgress())return notice('Сначала дождитесь ответа.')
       await rpc({op:'clearDialog',revision:seen});await read(true)
     }))
-    return {controls,read,enter,leave,ask,discussJob,render,status,voice}
+    function voiceOptions(){
+      if(sending||inProgress())throw Error('Сначала дождитесь ответа Harbor или остановите его.')
+      return {choice:chooser.read(),role:role.value,knowledge:use.checked&&!use.disabled,job:discuss?.id}
+    }
+    async function reviewVoice(id){
+      const {rows}=await rpc({op:'conversation'})
+      if(!h.alive())return
+      const row=rows?.find(x=>x.id===id&&x.state==='done')
+      if(row?.proposals?.length===1)return preview(row.proposals[0])
+      show('chat')
+      notice(row?.proposals?.length?'Выберите поручение в диалоге.':'Откройте актуальный диалог и проверьте поручение.')
+    }
+    return {controls,read,enter,leave,ask,discussJob,render,status,voice,voiceOptions,reviewVoice,more}
   }
   window.harborDialogue={create}
 })()

@@ -1,0 +1,75 @@
+'use strict'
+// Use the real phone/session/router/Advisor with an in-process app-server fixture.
+const assert=require('node:assert/strict')
+module.exports=async({run,click,press,until,shot,output,pause,resize,count,expect})=>{
+  const {OfficeVoice}=require('../../lib/officeVoice')
+  const original=OfficeVoice.prototype.start
+  let emit,starts=0,stops=0,speech=0
+  OfficeVoice.prototype.start=function(p){
+    assert.equal(p.knowledge,true)
+    this.create=({receive,dir})=>{
+      const threadId='demo-realtime'
+      emit=(method,payload)=>receive({method:'thread/realtime/'+method,params:{threadId,...payload}})
+      return {send(){},stop:()=>stops++,async call(method){
+        if(method==='initialize')return {}
+        if(method==='account/read')return {account:{type:'chatgpt'}}
+        if(method==='config/read')return {config:{}}
+        if(method==='thread/start')return {thread:{id:threadId,ephemeral:true,cwd:dir},runtimeWorkspaceRoots:[],instructionSources:[],
+          sandbox:{type:'readOnly',networkAccess:false},approvalPolicy:'untrusted'}
+        if(method==='thread/realtime/start'){
+          starts++
+          emit('sdp',{sdp:'office-answer'});emit('started',{version:'v3'})
+          return {}
+        }
+        if(method==='thread/realtime/appendSpeech'){speech++;return {}}
+        throw Error(method)
+      }}
+    }
+    return original.call(this,p)
+  }
+  await require('./call-ui').simulate(run)
+  try{
+    await press('Диалог')
+    await run('window.confirm=()=>true')
+    await press('Позвонить')
+    assert.ok(await until('harborOffice.active&&testPeer?.remoteDescription?.sdp==="office-answer"&&testTrack.enabled',5000),
+      await run('document.querySelector("#body").innerText'))
+    assert.equal(await run('document.querySelector("#call-title").textContent'),'Оркестратор')
+    assert.ok(await until('document.querySelector("#call-points").children.length>1'))
+    await click('#call-map')
+    assert.ok(await run('document.querySelector("#call-scene").hidden&&testTrack.enabled&&harborOffice.active'))
+    await click('#call-map')
+    await resize(390,true,844)
+    await click('#call-fold')
+    assert.ok(await run('document.querySelector("#dialog").open&&!document.querySelector("#call").open&&testTrack.enabled'))
+    await press('К звонку')
+    assert.ok(await until('document.querySelector("#call").open'))
+    emit('transcript/done',{role:'user',text:'Проверь сеть'})
+    const message={item:{type:'handoff_request',handoff_id:'request',item_id:'item',input_transcript:'Проверь сеть'}}
+    emit('itemAdded',message);emit('itemAdded',message)
+    assert.ok(await until('!document.querySelector("#call-action").hidden',6000),
+      await run('document.querySelector("#call").innerText'))
+    assert.ok(await until('document.querySelector("#call-points").innerText.includes("Проверить сеть")',3000))
+    assert.equal(speech,1)
+    await pause(900)
+    await shot(output+'-office-call',390,844)
+    await resize(320,true,568)
+    await pause(250)
+    assert.ok(await run('(()=>{const d=document.querySelector("#call"),a=document.querySelector("#call-action"),b=document.querySelector("#call-end");return d.scrollHeight<=d.clientHeight+1&&a.getBoundingClientRect().bottom<=b.getBoundingClientRect().top})()'))
+    await resize(390,true,844)
+    await click('#call-action')
+    await expect('Отправить · Сеть')
+    assert.equal(count(),1)
+    await press('Отмена')
+    await press('К звонку')
+    assert.ok(await run('testTrack.enabled&&document.querySelector("#call").open'))
+    emit('transcript/done',{role:'user',text:'Харабор, заверши звонок'})
+    assert.ok(await until('testTrack.stopped&&testPeer.closed&&!harborCall.active&&!harborOffice.active',4500))
+    assert.equal(starts,1);assert.equal(stops,1);assert.equal(count(),1)
+    assert.ok(await run('!document.querySelector("#call-points").children.length'))
+    console.log('Office WebRTC, live search, graph toggle, fold, explicit proposal, no resend, hang up passed')
+  }finally{
+    OfficeVoice.prototype.start=original
+    await run('harborCall.stop();delete navigator.wakeLock;window.RTCPeerConnection=window.savedPeer;navigator.mediaDevices.getUserMedia=window.savedMedia')
+  }
+}

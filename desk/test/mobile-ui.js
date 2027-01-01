@@ -324,6 +324,8 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk
   await expect('чипсы')
   await shot(output+'-office-money',360,790)
   await checkWidth()
+  await require('./office-call-ui')({run,click,press,until,shot,output,pause,resize,count,expect})
+  await run('(()=>{const mode=document.querySelector("[aria-label=\\"Режим звонка\\"]");mode.value="browser";mode.dispatchEvent(new Event("change"))})()')
   await press('Поручения')
   await run('window.confirm=()=>true;window.SpeechRecognition=class{start(){window.listener=this;this.onstart()}abort(){}};window.speechSynthesis.speak=u=>u.onend()')
   await press('Позвонить')

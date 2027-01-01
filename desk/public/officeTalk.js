@@ -3,7 +3,7 @@
 // native Codex WebRTC transcript deltas into real user requests.
 ;(()=>{
   const words=s=>s.toLowerCase().replace(/ё/g,'е').replace(/[.,!…]+/gu,' ').trim().replace(/\s+/g,' ')
-  const hang=s=>!s.includes('?')&&/^(?:(?:харбор|harbor) )?(?:(?:завершить|заверши|закончить|закончи) (?:разговор|вызов|звонок)|продолжай без меня|положи трубку|отключись)$/.test(words(s))
+  const hang=s=>!s.includes('?')&&/^(?:(?:хара?бор|harbou?r) )?(?:(?:завершить|заверши|закончить|закончи) (?:разговор|вызов|звонок)|продолжай без меня|положи трубку|отключись)$/.test(words(s))
   function create({rpc,hear,info,status,refresh,ask}){
     let live,brief=true,last=''
     function close(message){

@@ -7,7 +7,7 @@
   const time=at=>new Date(at).toLocaleString('ru-RU',{hour12:false})
   const states={sending:'Отправляю',queued:'В очереди',running:'В работе',question:'Нужно решение',done:'Готово',unknown:'Проверь чат',failed:'Ошибка'}
   const pending=j=>['sending','queued','running','question'].includes(j.state)
-  function start(root,{rpc,target,phone=false,startCall=false}){
+  function start(root,{rpc,target,phone=false,startCall=false,voice}){
     current?.close()
     let alive=true,model={roles:[],jobs:[],hosts:[]},draft,follow,revision='',page='jobs',previous,sequence=0
     let refreshTask,busy=false,choices
@@ -34,7 +34,7 @@
     function notice(t){banner.textContent=t||''}
     const head=node('header','of-head'),switcher=node('nav','of-row'),view=node('section','of-body'),composer=node('footer','of-compose')
     const where=node('div','of-hint'),review=node('section','of-review'),role=node('select'),line=node('textarea')
-    const notify=node('input'),record=node('span','of-live'),mic=button('Позвонить',()=>talk.start(),'of-accent')
+    const notify=node('input'),record=node('span','of-live'),mic=button('Позвонить',()=>dial(),'of-accent')
     const pause=button('Микрофон',()=>talk.pause()),interrupt=button('Перебить',()=>talk.interrupt())
     const submit=button('Далее',()=>page==='chat'?askHarbor(line.value):request(line.value),'of-accent')
     const voiceAvailable=phone||!!(window.SpeechRecognition||window.webkitSpeechRecognition)
@@ -94,6 +94,48 @@
         follow=null;role.value=tip.role;line.value=tip.task
         return request(tip.task,tip.role,()=>alive,tip.id)
       }})
+    const calls=phone&&voice&&window.harborCall
+    const mode=node('select')
+    let entering
+    if(calls){
+      mode.setAttribute('aria-label','Режим звонка')
+      mode.add(new Option('Голос Codex · Realtime','realtime'))
+      mode.add(new Option('Диктовка и озвучка браузера','browser'))
+      try{if(localStorage.getItem('hd.officeVoice.v1')==='browser')mode.value='browser'}catch{}
+      if(!calls.supported()){
+        mode.value='browser'
+        mode.options[0].disabled=true
+      }
+      mode.onchange=()=>{try{localStorage.setItem('hd.officeVoice.v1',mode.value)}catch{}}
+      dialogue.more.append(label('Режим звонка',mode))
+    }
+    const conversation={
+      send:voice,toast:notice,
+      openChat:()=>show('chat'),
+      mount:bar=>{
+        mode.disabled=true
+        mic.textContent='К звонку'
+        head.after(bar)
+      },
+      review:id=>dialogue.reviewVoice(id).catch(e=>{if(alive)notice(e.message)}),
+      ended:()=>{
+        mic.textContent='Позвонить'
+        mode.disabled=false
+        if(alive)void refresh().catch(()=>{})
+      }
+    }
+    async function dial(){
+      if(!alive||document.hidden)return
+      if(!calls||mode.value==='browser'||talk.active)return talk.start()
+      if(calls.owns(conversation))return calls.officeCall(conversation)
+      if(calls.active)return notice('Завершите предыдущий звонок.')
+      if(draft||busy)return notice('Проверьте или отмените текущее поручение.')
+      if(page!=='chat')show('chat')
+      await entering
+      if(!alive||document.hidden||!active('chat')||calls.active||talk.active)return
+      notice('')
+      return calls.officeCall(conversation,dialogue.voiceOptions())
+    }
     const receivers=box(role,bell,dialogue.controls)
     composer.append(review,receivers,line,box(record,pause,interrupt,submit))
     root.classList.add('of-app')
@@ -118,7 +160,10 @@
       view.replaceChildren()
       view.scrollTop=0
       if(id==='roles')rolesPage()
-      else if(id==='chat')dialogue.enter().catch(e=>notice(e.message))
+      else if(id==='chat'){
+        entering=dialogue.enter()
+        entering.catch(e=>{if(alive)notice(e.message)})
+      }
       else if(id==='knowledge')knowledge.render(note?.text,note?.id).catch(e=>notice(e.message))
       else if(id==='money')finance().catch(e=>notice(e.message))
       else drawJobs()
@@ -391,6 +436,7 @@
     function close(){
       if(!alive)return
       alive=false;clearInterval(timer);talk?.close()
+      if(calls&&calls.owns(conversation))calls.stop()
       document.removeEventListener('visibilitychange',hide)
       window.removeEventListener('pagehide',hide)
       if(current?.root===root)current=null
@@ -398,13 +444,13 @@
     function hide(){if(document.hidden)talk?.close('Звонок окончен.')}
     document.addEventListener('visibilitychange',hide)
     window.addEventListener('pagehide',hide)
-    current={root,close,talk}
+    current={root,close,talk,get calling(){return !!calls&&calls.owns(conversation)}}
     show('chat')
-    refresh().then(()=>{if(startCall&&alive)talk?.start()}).catch(e=>notice(e.message))
+    refresh().then(()=>{if(startCall&&alive&&talk)mic.click()}).catch(e=>notice(e.message))
     timer=setInterval(()=>{if(alive&&!document.hidden)void refresh().catch(e=>notice(e.message))},2200)
     return close
   }
-  window.harborOffice={start,get active(){return !!current?.talk?.active},close(){current?.close()}}
+  window.harborOffice={start,get active(){return !!(current?.talk?.active||current?.calling)},close(){current?.close()}}
   if(typeof acquireVsCodeApi==='function'){
     const vs=acquireVsCodeApi(),wait=new Map()
     let seq=0

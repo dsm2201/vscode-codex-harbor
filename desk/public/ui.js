@@ -1112,6 +1112,7 @@ function openOffice(startCall=false){
   body.append(root)
   dialog.classList.add('of-modal')
   const close=window.harborOffice.start(root,{rpc:args=>call('office',args),phone:true,startCall,
+    voice:(args,signal)=>call('voice',args,signal,false),
     target:t=>{dialog.close();showTarget(t,null,true)}})
   dialog.addEventListener('close',()=>{close();dialog.classList.remove('of-modal')},{once:true})
 }

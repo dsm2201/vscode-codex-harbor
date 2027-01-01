@@ -7,8 +7,9 @@ const upgrade='Для звонков обновите Harbor и Codex на вы�
 // Never put the SDP, partial transcripts or call credentials in Chat.state(),
 // the push feed, the shared request cache, or any of the browser slots.
 class Voice {
-  constructor(desk){
+  constructor(desk,getOffice=()=>null){
     this.desk=desk
+    this.getOffice=getOffice
     this.used=new Set()
   }
   message(error){
@@ -18,6 +19,7 @@ class Voice {
     if(!v||this.current!==v)return
     this.current=null
     clearTimeout(v.timer)
+    if(v.office){v.session?.stop();return}
     v.bridge.off('disconnect',v.lost)
     v.chat.voice=false
     v.chat.scheduleRelease()
@@ -28,34 +30,69 @@ class Voice {
     clearTimeout(v.timer)
     v.timer=setTimeout(()=>this.end(v),ms).unref()
   }
+  remember(callId){
+    this.used.add(callId)
+    if(this.used.size>256)this.used.delete(this.used.values().next().value)
+  }
+  async orchestrate(p,token,device,valid,signal){
+    if(p.host!==undefined||p.threadId!==undefined||p.cwd!==undefined)fail(lost)
+    const office=this.getOffice()
+    if(!office)fail('Для оркестратора нужен доверенный мобильный вход. Запустите Harbor.')
+    this.remember(p.callId)
+    const v=this.current={office:true,token,device,callId:p.callId}
+    const allowed=()=>this.current===v&&valid()
+    const cancel=()=>this.end(v)
+    signal.addEventListener('abort',cancel,{once:true})
+    this.expire(v,32000)
+    try{
+      const {OfficeVoice}=require('../lib/officeVoice')
+      v.session=new OfficeVoice(office,device,allowed)
+      const result=await v.session.start(p)
+      if(!allowed()||signal.aborted||!result?.sdp)fail(lost)
+      v.live=true
+      this.expire(v,11500)
+      return {sdp:result.sdp}
+    }catch(error){
+      this.end(v)
+      if(error instanceof VoiceError)throw error
+      fail('Не удалось открыть голос Codex. Проверьте профиль и версию Codex или выберите «Диктовка и озвучка браузера» в настройках ответа.')
+    }finally{signal.removeEventListener('abort',cancel)}
+  }
   async request(p,token,device,valid,signal){
     const {op,host,threadId,callId}=p
     const old=this.current
     if(!device||!token||!valid()||signal.aborted||typeof callId!=='string'||!/^[a-f0-9-]{36}$/i.test(callId))fail(lost)
     if(op==='stop'||op==='pulse'){
-      if(!old||old.token!==token||old.device!==device||old.callId!==callId||old.host!==host||old.threadId!==threadId)fail(lost)
+      if(!old||old.token!==token||old.device!==device||old.callId!==callId||old.host!==host||old.threadId!==threadId||
+        !!old.office!==(p.office===true))fail(lost)
       if(op==='stop'){this.end(old);return {stopped:true}}
       if(!old.live)fail(lost)
       try{
-        const r=await old.rpc('pulse')
+        const r=old.office?old.session.pulse(p.map===true):await old.rpc('pulse')
         if(r?.ended&&old===this.current&&valid()){this.end(old);return {ended:true}}
         if(old!==this.current||!valid()||!r.live)fail(lost)
-        old.chat.touched=Date.now()
         this.expire(old,11500)
-        return {live:true,user:r.user,assistant:r.assistant,activity:r.activity,
+        if(old.office)return r
+        old.chat.touched=Date.now()
+        const graph=p.map===true?old.map?.project(r.user,valid):undefined
+        return {live:true,user:r.user,assistant:r.assistant,last:r.last,activity:r.activity,graph,
           working:!!old.chat.turnId,pending:old.chat.pending.size>0}
       }catch(e){this.end(old);throw e}
     }
     if(old)fail('Уже идёт звонок. Сначала завершите его.')
+    if(op!=='start'||this.used.has(callId)||typeof p.sdp!=='string'||p.sdp.length>65536)fail(lost)
+    if(p.office===true)return this.orchestrate(p,token,device,valid,signal)
     const h=this.desk.hosts.get(host),chat=h?.chats.get(threadId)
     if(!h?.spec.durable)fail(upgrade)
-    if(op!=='start'||!chat||!chat.bridge.connected||chat.sending||chat.pending.size||chat.queued||
-       !sameFolder(p.cwd,chat.meta.cwd)||this.used.has(callId)||typeof p.sdp!=='string'||p.sdp.length>65536)
+    if(!chat||!chat.bridge.connected||chat.sending||chat.pending.size||chat.queued||!sameFolder(p.cwd,chat.meta.cwd))
       fail('Проверьте выбранный чат и завершите ожидающие действия.')
-    this.used.add(callId)
-    if(this.used.size>256)this.used.delete(this.used.values().next().value)
+    this.remember(callId)
     const bridge=chat.bridge
     const v=this.current={host,threadId,callId,token,device,chat,bridge,generation:bridge.generation}
+    try{
+      const office=this.getOffice()
+      if(office)v.map=new (require('../lib/callGraph').CallGraph)(office,{direct:{host,threadId,cwd:p.cwd},knowledge:true})
+    }catch{} // A direct call is independent of knowledge or dispatcher readiness.
     v.lost=()=>this.end(v)
     const ensure=()=>{
       if(v!==this.current||signal.aborted||!valid()||!bridge.connected||v.generation!==bridge.generation||

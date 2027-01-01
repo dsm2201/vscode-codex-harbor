@@ -12,13 +12,15 @@ const origin='http://127.0.0.1:'+port
 const random=()=>randomBytes(32).toString('hex')
 const files=new Map([['/','index.html'],['/style.css','style.css'],['/layout.js','layout.js'],['/ui.js','ui.js'],['/icon.svg','icon.svg']])
 for(const name of ['shortcuts.js','office.js','officeTalk.js','money.js','orbit.js','knowledge.js','dialogue.js','office.css'])files.set('/'+name,name)
-for(const name of ['mobile.js','speech.js','call.js','call.css','manifest.webmanifest','sw.js','harbor-192.png','harbor-512.png'])files.set('/'+name,name)
+for(const name of ['mobile.js','speech.js','callStage.js','call.js','call.css','manifest.webmanifest','sw.js','harbor-192.png','harbor-512.png'])files.set('/'+name,name)
 const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'}
 function serverFor(desk,dir=storage,mobile=null){
   const sessions=new Set()
   const bindings=new Map()
   let office
-  const voice=mobile&&new (require('./voice').Voice)(desk)
+  const voice=mobile&&new (require('./voice').Voice)(desk,()=>{
+    if(mobile.mode==='trusted'&&mobile.root&&workers&&!workers.paused&&!workers.changing)return getOffice()
+  })
   const workers=mobile?.bound&&new (require('../lib/mobileWorkers').MobileWorkers)(mobile,dir,desk,voice)
   function getOffice(){
     const {Office}=require('../lib/office')
@@ -154,7 +156,7 @@ function serverFor(desk,dir=storage,mobile=null){
       }finally{workers.active--}
     }
     if(p.action==='voice'){
-      if(!mobile||!device||!proof||mobile.mode!=='trusted')return denied()
+      if(!mobile||!device||!proof||mobile.mode!=='trusted'||workers?.changing)return denied()
       if(workers)workers.active++
       try{
         const reply=await voice.request(p,token,device,valid,abort.signal)

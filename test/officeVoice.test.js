@@ -1,0 +1,228 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const fs=require("node:fs"),os=require("node:os"),path=require("node:path"),{randomUUID}=require("node:crypto");
+const {Office}=require("../lib/office");
+const {OfficeVoice}=require("../lib/officeVoice");
+const {CallGraph,compact}=require("../lib/callGraph");
+const {Voice}=require("../desk/voice");
+const {setImmediate:next}=require("node:timers/promises");
+const prefix="thread/realtime/";
+const sdp="v=0\r\nm=audio 9\r\nm=application 9\r\nfixture-offer";
+const question="Уточни, где проект Маяк";
+const tip="Проверить подключение в режиме чтения";
+function fixture(t,opts={}){
+    const root=fs.mkdtempSync(path.join(os.tmpdir(),"harbor-voice-test-"));
+    const profile={id:"test",home:root,email:"test@example.invalid"};
+    const spec={id:"local",name:"Тестовый ПК",local:true,durable:true,profile:()=>profile};
+    const desk={hosts:new Map([["local",{spec}]])};
+    const office=new Office(root,desk);
+    const role={id:randomUUID(),key:randomUUID(),name:"Поддержка",host:"local",aliases:[],topics:["demo"],cwd:root};
+    office.storage.change(()=>[role]);
+    office.vault.readSources=()=>[];
+    office.vault.enable(path.join(root,"vault"),[]);
+    office.vault.record({topic:"demo",key:"test",fields:["Уточнить адрес проекта Маяк","Дополнительные детали","Проверка соединения"]});
+    office.vault.record({topic:"private",key:"other",fields:["Другой проект Маяк","Только другой проект","Проверка совпадений"]});
+    office.models=async()=>[{model:"demo",efforts:["low","medium","high"]}];
+    const asked=[],calls=[],out=[],id=randomUUID(),log=[];
+    let release,valid=true,capture,stops=0;
+    office.advisor.run=async arg=>{
+        asked.push(arg);
+        if(opts.defer)await new Promise(r=>{release=r;});
+        return {answer:"Данные проекта Маяк найдены.",proposals:[{specialist:"s1",task:tip}],sources:[]};
+    };
+    const emit=(kind,params={})=>capture({method:prefix+kind,params:{threadId:id,...params}});
+    const handoff=(text=question,a="delegation-1",b="event-1")=>emit("itemAdded",{item:{type:"handoff_request",input_transcript:text,
+        handoff_id:a,item_id:b,active_transcript:"Private past history"}});
+    const create=({receive,dir})=>{
+        capture=receive;
+        return {async call(method,p){
+            calls.push([method,p]);
+            if(method==="initialize")return {};
+            if(method==="account/read")return {account:{email:opts.email||profile.email}};
+            if(method==="config/read")return {config:{mcp_servers:opts.servers}};
+            if(method==="thread/start")return {thread:{id,ephemeral:true,cwd:dir},approvalPolicy:"untrusted",
+                runtimeWorkspaceRoots:[],instructionSources:[],sandbox:{type:"readOnly",networkAccess:false},...opts.reply};
+            if(method===prefix+"start"){
+                emit("sdp",{sdp:"private-sdp",threadId:"other"});
+                emit("started",{version:opts.version||"v3"});
+                if(!opts.delayed)emit("sdp",{sdp:"fixture-answer"});
+                if(opts.reject)throw Error("transport");
+                return {};
+            }
+            if(method===prefix+"appendSpeech"){
+                log.push(p.text);
+                if(opts.silent)throw Error("unconfirmed");
+                return {};
+            }
+            throw Error(method);
+        },send:m=>out.push(m),stop:()=>stops++};
+    };
+    const v=new OfficeVoice(office,"trusted",()=>valid,create);
+    const start=(more={})=>v.start({sdp,knowledge:true,role:role.key,...more});
+    t.after(()=>{
+        v.stop();release?.();office.dispose();
+        if(path.dirname(root)===os.tmpdir()&&path.basename(root).startsWith("harbor-voice-test-"))
+            fs.rmSync(root,{recursive:true,force:true});
+    });
+    return {start,v,emit,handoff,asked,log,profile,role,office,desk,id,calls,out,root,stops:()=>stops,
+        expire:()=>{valid=false;},release:()=>release(),send:m=>capture(m)};
+}
+test("office voice requires v3, an authenticated account, no MCP, a temporary read-only thread and all negotiation events",async t=>{
+    const f=fixture(t,{delayed:true});
+    const pending=f.start();await next();
+    assert.equal(f.v.live,undefined);
+    assert.deepEqual(f.office.storage.rows(),[]);
+    f.emit("sdp",{sdp:"reply"});
+    assert.deepEqual(await pending,{sdp:"reply"});
+    const p=f.calls.find(([m])=>m==="thread/start")[1];
+    assert.equal(p.ephemeral,true);assert.equal(p.approvalPolicy,"untrusted");
+    assert.equal(p.sandbox,"read-only");
+    assert.deepEqual(p.environments,[]);assert.deepEqual(p.runtimeWorkspaceRoots,[]);
+    const cfg=f.calls.find(([m])=>m===prefix+"start")[1];
+    assert.equal(cfg.clientManagedHandoffs,true);assert.equal(cfg.flushTranscriptTailOnSessionEnd,false);
+    assert.equal(cfg.includeStartupContext,false);assert.equal(cfg.outputModality,"audio");
+    assert.equal(cfg.transport.type,"webrtc");
+    assert.equal(f.office.storage.rows().length,1);
+    f.send({id:9,method:"item/tool/call",params:{threadId:f.id}});
+    assert.equal(f.out.at(-1).error.code,-32601);
+    f.v.stop();f.v.stop();
+    assert.equal(f.stops(),1);
+    assert.equal(f.out.filter(m=>m.method===prefix+"stop").length,1);
+    const markers=f.office.storage.rows();
+    assert.equal(markers.length,2);
+    assert.ok(markers.some(r=>r.ms>=0));
+    assert.doesNotMatch(JSON.stringify(markers),/fixture-offer|private-sdp|reply|test@example/);
+    assert.ok(!fs.existsSync(p.cwd));
+});
+test("unsafe setup or failed handshake cannot become a live call or fall back to a real chat",async t=>{
+    for(const opts of [{email:"someone@example.invalid"},{servers:{configured:{}}},{version:"v2"},{reject:true},
+        {reply:{instructionSources:["outside.md"]}},{reply:{runtimeWorkspaceRoots:["other"]}},
+        {reply:{sandbox:{type:"readOnly",networkAccess:true}}},{reply:{approvalPolicy:"never"}},
+        {reply:{thread:{id:randomUUID(),ephemeral:false,path:"existing"}}}]){
+        const f=fixture(t,opts);
+        await assert.rejects(f.start());
+        assert.equal(f.stops(),1);assert.equal(f.office.storage.rows().length,0);
+        assert.equal(f.asked.length,0);
+        assert.equal(f.calls.some(([m])=>["thread/resume","turn/start"].includes(m)),false);
+    }
+});
+test("call events do not dispatch work, replay the transcript, or reveal unrelated knowledge",async t=>{
+    const f=fixture(t,{defer:true});
+    await f.start();
+    assert.equal(f.v.pulse(false).graph,undefined);
+    f.emit("transcript/delta",{role:"user",text:question});
+    f.emit("transcript/done",{role:"user",text:question});
+    f.emit("itemAdded",{threadId:"other",item:{type:"handoff_request",input_transcript:"wrong",handoff_id:"other"}});
+    f.emit("itemAdded",{item:{type:"handoff_request",input_transcript:"missing id"}});
+    assert.equal(f.asked.length,0);
+    f.v.pulse(true);
+    f.handoff();f.handoff();f.handoff("duplicate","delegation-1","event-2");
+    f.handoff("duplicate","delegation-2","event-1");
+    await next();
+    const status=f.v.pulse(true);
+    assert.equal(status.activity,"knowledge");
+    assert.ok(status.graph.nodes.some(n=>n.title.includes("Маяк")));
+    assert.doesNotMatch(JSON.stringify(status.graph),/Другой проект|Дополнительные|demo|private|[\\/]/);
+    assert.equal(f.asked.length,1);
+    assert.ok(f.asked[0].prompt.includes("Уточнить адрес"));
+    assert.doesNotMatch(f.asked[0].prompt,/Private past|Другой проект/);
+    assert.equal(f.v.pulse(false).graph,undefined);
+    f.release();await f.office.advisor.pending;await next();
+    const row=f.office.advisor.read().rows.at(-1);
+    assert.equal(row.question,question);
+    assert.equal(row.proposals[0].task,tip);
+    assert.equal(f.log.length,1);assert.match(f.log[0],/Проверьте поручение/);
+    assert.equal(f.v.pulse(true).review,row.id);
+    f.handoff();f.handoff("Отправить","second","event-3");
+    assert.equal(f.asked.length,1);
+    assert.equal(f.office.drafts.size,0);
+    assert.equal(f.office.storage.rows().filter(j=>j.state!=="call").length,0);
+    f.emit("transcript/done",{role:"assistant",text:"Завершить вызов"});
+    assert.equal(f.v.pulse(true).last,"assistant");
+    f.handoff("Харбор, заверши звонок.","end","event-4");
+    f.emit("transcript/done",{role:"user",text:"Харбор, заверши звонок."});
+    assert.deepEqual(f.v.pulse(true),{ended:true});
+    assert.equal(f.asked.length,1);assert.equal(f.stops(),1);
+});
+test("an uncertain audio append is not retried and the answer stays in the dialogue",async t=>{
+    const f=fixture(t,{silent:true});await f.start();
+    f.handoff();await f.office.advisor.pending;await next();
+    for(let i=0;i<4;i++)assert.equal(f.v.pulse(false).silent,true);
+    assert.equal(f.log.length,1);assert.equal(f.office.advisor.read().rows[0].state,"done");
+    assert.equal(f.office.advisor.read().rows.length,1);
+});
+test("call cancellation and profile changes cannot speak a late answer",async t=>{
+    for(const action of ["cancel","expire","switch"]){
+        const f=fixture(t,{defer:true});
+        await f.start();f.handoff();await next();
+        if(action==="cancel")f.v.stop();
+        else{
+            if(action==="expire")f.expire();else f.profile.id="other";
+            assert.throws(()=>f.v.pulse(true));
+            f.v.stop();
+        }
+        f.release();await f.office.advisor.pending;await next();
+        assert.equal(f.log.length,0);assert.equal(f.stops(),1);
+        assert.equal(f.office.advisor.read().rows[0].state,"stopped");
+        assert.ok(f.asked[0].signal.aborted);
+    }
+});
+test("direct graph follows only one exact binding, respects topic changes and uses the existing index without a refresh",t=>{
+    const {role,office}=fixture(t);
+    const direct={host:role.host,threadId:role.id,cwd:role.cwd};
+    const graph=new CallGraph(office,{direct,knowledge:true});
+    const lookup=()=>graph.project(question,()=>true);
+    office.vault.refresh=()=>assert.fail("a media heartbeat must not synchronize the vault");
+    assert.ok(lookup().nodes.some(n=>n.title.includes("Маяк")));
+    assert.doesNotMatch(JSON.stringify(lookup()),/Другой проект|Дополнительные/);
+    assert.equal(graph.project(question,()=>false),undefined);
+    direct.cwd=path.join(role.cwd,"different");
+    assert.equal(lookup(),undefined);
+    direct.cwd=role.cwd;
+    office.storage.change(()=>[role,role]);
+    assert.equal(lookup(),undefined);
+    office.storage.change(()=>[{...role,topics:["private"]}]);
+    assert.match(JSON.stringify(lookup()),/Другой проект/);
+    office.vault.config=()=>({enabled:false});
+    assert.equal(lookup(),undefined);
+    const node={id:"stable-id",kind:"project",title:"Проект",body:"sensitive",cwd:role.cwd};
+    const view=compact({nodes:[node,{id:"path",title:"D:\\secret"}],edges:[["stable-id","path"]]});
+    assert.deepEqual(view,{nodes:[{id:"0",kind:"project",title:"Проект"}],edges:[]});
+});
+test("one phone owns signalling. Stop, tab replacement and cancellation release only its own session",async t=>{
+    const {desk,office}=fixture(t);
+    let resolve,stops=0;
+    t.mock.method(OfficeVoice.prototype,"start",async function(p){
+        if(p.block)await new Promise(r=>resolve=r);
+        return {sdp:"private-sdp"};
+    });
+    t.mock.method(OfficeVoice.prototype,"stop",()=>stops++);
+    t.mock.method(OfficeVoice.prototype,"pulse",map=>({live:true,map}));
+    const voice=new Voice(desk,()=>office);
+    const p={office:true,op:"start",callId:randomUUID(),sdp};
+    const call=(args={},device="a",token="token",signal=new AbortController().signal)=>
+        voice.request({...p,...args},token,device,()=>true,signal);
+    await assert.rejects(call({threadId:randomUUID()}));
+    await assert.rejects(call({host:"local"}));
+    assert.deepEqual(await call(),{sdp:"private-sdp"});
+    await assert.rejects(call({callId:randomUUID()},"b"));
+    await assert.rejects(call({op:"stop"},"b"));
+    await assert.rejects(call({op:"stop"},"a","other"));
+    await assert.rejects(call({op:"pulse",office:false}));
+    assert.deepEqual(await call({op:"pulse",map:true}),{live:true,map:true});
+    assert.deepEqual(await call({op:"stop"}),{stopped:true});
+    assert.equal(stops,1);await assert.rejects(call());
+    const ac=new AbortController();
+    const starting=call({block:true,callId:randomUUID()},"a","token",ac.signal);
+    ac.abort();resolve();
+    await assert.rejects(starting);
+    assert.equal(voice.current,null);assert.equal(stops,2);
+});
+test("Russian hang up commands include a real voice transcription variant, not questions or quotations",()=>{
+    const {endCommand}=require("../lib/callLog");
+    for(const word of ["Харабор, заверши звонок"," Харбор, заверши звонок!","Завершить вызов.","Harbor, положи трубку."])
+        assert.equal(endCommand(word),true,word);
+    for(const word of ["Харбор, заверши звонок?","Скажи «заверши звонок»","Когда завершить звонок","Заверши звонок и запусти задачу"])
+        assert.equal(endCommand(word),false,word);
+});
