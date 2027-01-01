@@ -188,6 +188,33 @@ async function check({tls,send,run,click,resize,ready,until,shot,output,storage,
     assert.ok(await ready())
     assert.equal(m.trust.list().length,2)
     assert.equal(bridge.calls.filter(c=>c.method==='turn/start').length,2)
+    for(const h of m.desk.hosts.values()){
+      const call=h.bridge.call.bind(h.bridge)
+      h.spec.durable=true
+      h.bridge.call=(method,args)=>method==='handoff/attach'?Promise.resolve({protocol:1}):
+        method==='handoff/release'?Promise.resolve({state:'idle'}):
+        method==='handoff/runtime'?Promise.resolve({state:'ready',harbor:'3.6.0'}):call(method,args)
+    }
+    await run('handoff.cards[0].field.value="Черновик";handoff.cards[0].field.dispatchEvent(new Event("input"))')
+    await click('#settings')
+    await click('.workers button:nth-child(2)')
+    assert.ok(await until('!!document.querySelector("#worker-controls button")'),await run('document.querySelector(".workers")?.textContent'))
+    assert.ok([...m.desk.hosts.values()].every(h=>!h.bridge.connected))
+    await shot(output+'-phone-paused',390,844)
+    await click('#worker-controls button')
+    assert.ok(await ready())
+    assert.equal(await run('handoff.cards[0].field.value'),'Черновик')
+    assert.ok([...m.desk.hosts.values()].every(h=>h.bridge.connected))
+    await click('#settings')
+    await click('.workers button:nth-child(2)')
+    assert.ok(await until('!!document.querySelector("#worker-controls button")'))
+    await send('Page.reload',{ignoreCache:true});await pause(500)
+    assert.ok(await until('!!document.querySelector("#worker-controls button")'))
+    assert.ok([...m.desk.hosts.values()].every(h=>!h.bridge.connected))
+    await click('#worker-controls button')
+    assert.ok(await ready())
+    assert.equal(bridge.calls.filter(c=>c.method==='turn/start').length,2)
+    console.log('Mobile stop, paused reload, all workers restarted, draft kept, no replay passed')
     console.log('Private HTTPS, voice draft, read-aloud, photo, focus, resume, columns, push subscription and standalone login passed')
   }finally{proxy.close();proxy.closeAllConnections();m.dispose()}
 }

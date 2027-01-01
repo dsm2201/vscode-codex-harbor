@@ -17,6 +17,8 @@ function serverFor(desk,dir=storage,mobile=null){
   const sessions=new Set()
   const bindings=new Map()
   const voice=mobile&&new (require('./voice').Voice)(desk)
+  const workers=mobile?.bound&&new (require('../lib/mobileWorkers').MobileWorkers)(mobile,dir,desk,voice)
+  if(workers)mobile.workers=workers
   function revoke(id){
     if(id&&voice?.current?.device===id)voice.end()
     for(const [key,b] of bindings)if(b.id===id){sessions.delete(key);bindings.delete(key)}
@@ -118,8 +120,18 @@ function serverFor(desk,dir=storage,mobile=null){
       return send(200,{session,device:access?.id,selected:access?.selected})
     }
     if(!valid())return denied()
+    if(p.action==='workers'){
+      if(!workers?.file||!device||!proof||mobile.mode!=='trusted')return denied()
+      try{
+        const reply=await workers.change(p.op,valid)
+        return valid()?send(200,reply):denied()
+      }catch(e){return send(409,{error:e.code?'Не удалось сохранить режим Harbor.':e.message})}
+    }
+    if(workers?.paused&&!['bootstrap','logout','pushOff','pushStatus','resolveEvent'].includes(p.action))
+      return send(409,{paused:true,error:'Подключения Harbor остановлены.'})
     if(p.action==='voice'){
       if(!mobile||!device||!proof||mobile.mode!=='trusted')return denied()
+      if(workers)workers.active++
       try{
         const reply=await voice.request(p,token,device,valid,abort.signal)
         if(!valid())return denied()
@@ -127,7 +139,7 @@ function serverFor(desk,dir=storage,mobile=null){
       }catch(e){
         if(!valid())return denied()
         return send(409,{error:voice.message(e)})
-      }
+      }finally{if(workers)workers.active--}
     }
     if(mobile){
       if(p.action==='close')return denied()
@@ -163,6 +175,8 @@ function serverFor(desk,dir=storage,mobile=null){
       for(const h of desk.hosts.values())h.bridge.disconnect()
       return
     }
+    const track=workers&&!['watch','bootstrap','activity','desktops','column','list','overview','older'].includes(p.action)
+    if(track)workers.active++
     try{
       let result
       if(mobile&&p.action==='screen')result=await mobile.screen(p,device)
@@ -172,12 +186,13 @@ function serverFor(desk,dir=storage,mobile=null){
       if(p.action==='watch'&&!abort.signal.aborted&&device&&desk.hosts.has(p.host)&&typeof p.threadId==='string'&&p.threadId.length<=128)
         mobile.push?.watch(device,p.slot,p.host,p.threadId)
       send(200,mobile&&p.action==='bootstrap'?{...result,mobile:true,device,
+        workers:!!(device&&workers?.file&&mobile.mode==='trusted'),paused:!!workers?.paused,
         slots:device?mobile.push?.watches.get(device)?.map(s=>s&&({host:s.host,id:s.threadId})):undefined}:result)
     }
     catch(err){
       if(mobile&&!valid())return denied()
       send(409,{error:err.code&&typeof err.code==='string'?'Проверьте соединение и настройку Handoff.':String(err.message).slice(0,320)})
-    }
+    }finally{if(track)workers.active--}
   })
   server.on('close',()=>{clearInterval(timer);voice?.end()})
   server.instance=instance

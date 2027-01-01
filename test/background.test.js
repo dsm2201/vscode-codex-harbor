@@ -60,11 +60,35 @@ test("reopening a watch only subscribes to the same owner without reenqueuing in
     b.loadWatches(root,c,m.push,m.trust);
     const h={spec:{durable:true},bridge:{generation:1,connected:true},chats:new Map()};
     m.desk={hosts:new Map([["local",h]]),perform:p=>{calls.push(p);h.chats.set(p.threadId,{subscribed:1});}};
+    m.workers={paused:true};
+    await follow(m);
+    assert.deepEqual(calls,[]);
+    m.workers.paused=false;
     await follow(m);await follow(m);
     assert.deepEqual(calls,[{...watch,action:"watch"}]);
     const other=new MobilePush(null,()=>true);
     b.loadWatches(root,{...c,scope:"another"},other,m.trust);
     assert.equal(other.watches.size,0);
+});
+test("the last editor exit ticket is profile bound, superseded on reload, and cancelled by manual stop",t=>{
+    const {root,c,make}=fixture(t),m=create(root,c,make);
+    const attempts=[];
+    const launch=(r,args)=>{assert.equal(r,root);attempts.push(args);};
+    assert.equal(b.session(m),undefined);
+    m.mode="trusted";m.enabled=true;m.origin=c.origin;m.scope=scopeFor("pc",origin,m.specs());m.bound=m.scope();
+    m.desk={hosts:new Map(m.specs().map(spec=>[spec.id,{spec}]))};
+    assert.equal(b.session(m).profile,c.profile);
+    assert.equal(b.offerExit(root,c,c,-1,launch),undefined);
+    const a=b.offerExit(root,c,c,123,launch),d=b.offerExit(root,c,c,123,launch);
+    assert.notEqual(a.offer,d.offer);
+    assert.equal(b.read(root,"exit.json").offer,d.offer);
+    assert.deepEqual(attempts[1],["offer","123",d.offer,c.id]);
+    save(b.file(root,"running.json"),{id:c.id,online:true,busy:true,at:Date.now()});
+    assert.ok(b.updatingBusy(root,c));
+    assert.equal(b.updatingBusy(root,{...c,id:randomUUID()}),false);
+    save(b.file(root,"stopped"),true);
+    assert.equal(b.offerExit(root,c,null,123,launch),undefined);
+    assert.equal(attempts.length,2);
 });
 test("revoking the last paired browser stops the right worker and removes only its startup option",async t=>{
     const {root,c,make}=fixture(t),m=create(root,c,make);
@@ -79,6 +103,46 @@ test("revoking the last paired browser stops the right worker and removes only i
     assert.equal(removed,1);
     assert.equal(b.config(root),undefined);
     assert.ok(fs.existsSync(b.file(root,"stopped")));
+});
+test("declining a single session preserves sign-in startup but a manual stop still takes precedence",t=>{
+    const {root,c}=fixture(t),sleeping=b.file(root,"until-start.json"),live=b.file(root,"background.json");
+    save(sleeping,{...c,id:randomUUID(),startup:true});
+    b.wake(root);
+    assert.equal(b.config(root).id,c.id);
+    fs.unlinkSync(live);
+    save(b.file(root,"stopped"),true);
+    b.wake(root);
+    assert.ok(!fs.existsSync(live));
+    fs.unlinkSync(b.file(root,"stopped"));
+    b.wake(root);
+    assert.equal(b.config(root).startup,true);
+    assert.ok(!fs.existsSync(sleeping));
+});
+test("the cloud upgrade replaces only the registered tray after work ends and does not restore a disabled worker",async t=>{
+    const {root,c}=fixture(t),ext=path.join(root,"extensions"),v="99.0.0";
+    const id="dsm2201.codex-handoff",relativeLocation=id+"-"+v,source=path.join(ext,relativeLocation);
+    for(const f of ["lib/deskHost.js","lib/standalone.js","lib/background.js","lib/mobileWorkers.js","desk/server.js","profiles/bin/rpc-lines.js",
+        "assets/HarborTray.exe","assets/harbor.png","assets/HandoffView.exe","assets/HandoffRelay.exe"])save(path.join(source,f),{});
+    save(path.join(source,"package.json"),{publisher:"dsm2201",name:"codex-handoff",version:v});
+    save(path.join(ext,"extensions.json"),[{identifier:{id},relativeLocation,version:v}]);
+    save(path.join(root,"release-status.json"),{code:"available",target:v});
+    assert.equal(b.nextEdition(root,c.version,ext),undefined);
+    save(path.join(root,"release-status.json"),{code:"installed",target:v});
+    const next=b.nextEdition(root,c.version,ext);
+    assert.deepEqual(next,{v,source});
+    const launches=[],launch=(...args)=>launches.push(args);
+    assert.equal(await b.replace(root,c,next,()=>false,launch),false);
+    assert.equal(b.config(root).id,c.id);
+    assert.equal(await b.replace(root,c,next,()=>true,launch),true);
+    const active=b.config(root);
+    assert.equal(active.version,v);
+    assert.notEqual(active.id,c.id);
+    for(const key of ["scope","profile","origin"])assert.equal(active[key],c[key]);
+    assert.equal(await b.replace(root,c,next,()=>true,launch),false);
+    assert.equal(b.nextEdition(root,v,ext),undefined);
+    save(b.file(root,"stopped"),true);
+    assert.equal(await b.replace(root,c,next,()=>true,launch),false);
+    assert.deepEqual(launches,[[root,["replace"],v]]);
 });
 test("the staged helper round-trips a disposable device record with Windows user protection",{skip:process.platform!=="win32"||!fs.existsSync(path.resolve(__dirname,"../assets/HarborTray.exe"))},async t=>{
     const {root}=fixture(t);

@@ -115,6 +115,7 @@ class Bridge extends EventEmitter {
     this.generation = 0
   }
   async open(force = false) {
+    if (this.suspended) throw Error('Запустите Harbor на компьютерах.')
     if (this.ready) return this.ready
     if (!force && Date.now() < this.retryAt) throw Error(this.failure)
     let proc

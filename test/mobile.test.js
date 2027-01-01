@@ -52,6 +52,71 @@ async function setup(t,root,mode="pair"){
     };
     return {m,request,pair};
 }
+test("only paired phones manage the configured workers, with durable pause, partial failure and no chat writes",async t=>{
+    const root=temp(t),{m,request,pair}=await setup(t,root);
+    const phone=await pair(),other=await pair("100.64.0.6");
+    const command=op=>({action:"workers",op,host:"unknown",command:"unused"});
+    const opened=[],calls=[],hosts=[...m.desk.hosts.values()];
+    for(const [i,h] of hosts.entries()){
+        h.spec.durable=true;
+        const b=h.bridge;
+        b.connected=false;
+        b.open=async()=>{opened.push(i);if(i===2)throw Error("private diagnostic");b.connected=true;};
+        b.call=async method=>{
+            calls.push(method);
+            return method==="handoff/runtime"?{harbor:"3.6.0",state:"ready",pid:12345}:{state:i?"shared":"idle"};
+        };
+    }
+    const grant=m.link(undefined,true).split("#")[1];
+    const guest=await request({action:"unlock",grant});
+    assert.equal((await request(command("start"),guest)).status,403);
+    assert.equal((await request(command("start"),{...phone,cookie:""})).status,403);
+    assert.equal((await request(command("other"),phone)).status,409);
+    assert.deepEqual(opened,[]);
+    m.stopGuest();
+    assert.equal((await request({action:"bootstrap"},phone)).workers,true);
+    const response=await request(command("start"),phone);
+    assert.deepEqual(opened,[0,1,2]);
+    assert.deepEqual(response.results.map(r=>r.state),["ready","ready","unavailable"]);
+    assert.doesNotMatch(JSON.stringify(response),/private|12345|unknown/);
+    const target=hosts[0];
+    for(const busy of [{turnId:"turn"},{queued:1},{sending:true},{pending:new Set([1])},{voice:true}]){
+        target.chats.set("busy",{pending:new Set(),...busy});
+        assert.equal((await request(command("stop"),phone)).status,409);
+        assert.ok(target.bridge.connected&&!target.bridge.suspended);
+    }
+    target.chats.clear();
+    const result=await request(command("stop"),phone);
+    assert.deepEqual(result.results.map(r=>r.state),["idle","shared","off"]);
+    assert.ok(hosts.every(h=>!h.bridge.connected&&h.bridge.suspended));
+    assert.ok((await request({action:"bootstrap"},other)).paused);
+    for(const action of ["list","watch","send","voice","desktops","activity"]){
+        const r=await request({action,host:"m0",threadId:"a"},other);
+        assert.equal(r.status,409);assert.ok(r.paused);
+    }
+    assert.deepEqual(calls,["handoff/runtime","handoff/runtime","handoff/release","handoff/release"]);
+    const {MobileWorkers}=require("../lib/mobileWorkers");
+    assert.ok(new MobileWorkers(m,root,m.desk).paused);
+    assert.deepEqual(opened,[0,1,2]);
+    assert.equal((await request(command("start"),other)).paused,false);
+    assert.equal(new MobileWorkers(m,root,m.desk).paused,false);
+    assert.deepEqual(opened,[0,1,2,0,1,2]);
+});
+test("a second phone cannot invert a worker transition in progress",async t=>{
+    const {m,request,pair}=await setup(t,temp(t));
+    const first=await pair(),other=await pair("100.64.0.6");
+    const wait=Promise.withResolvers(),entered=Promise.withResolvers();
+    for(const h of m.desk.hosts.values()){
+        h.spec.durable=true;
+        h.bridge.open=async()=>{entered.resolve();await wait.promise;};
+        h.bridge.call=async()=>({state:"ready"});
+    }
+    const start=request({action:"workers",op:"start"},first);
+    await entered.promise;
+    try{assert.equal((await request({action:"workers",op:"stop"},other)).status,409);}
+    finally{wait.resolve();}
+    assert.equal((await start).status,200);
+});
 test("voice signalling is bound to the trusted session, selected device, profile and chat",async t=>{
     const {m,request,pair}=await setup(t,temp(t));
     const phone=await pair(),other=await pair("100.64.0.6");

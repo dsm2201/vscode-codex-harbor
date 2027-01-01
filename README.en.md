@@ -44,6 +44,10 @@ Paired browsers can read chats, send tasks and respond to approval prompts. Revo
 
 After pairing, use the phone menu to keep Harbor available after closing VS Code. Wait for the connected status before closing. A per-user tray app runs in the interactive Windows session with Node.js x64 and Tailscale. Startup at sign-in is a separate choice. The tray and phone menu can disable both. Disable before uninstalling. A sleeping or signed-out host is unavailable. Use the window mode for temporary guest QR codes.
 
+Starting with 3.6.0, leaving the last editor window on the paired gateway also offers background access. A window reload keeps the editor alive and skips the prompt. Yes keeps the Tailscale endpoint available. No disables access until the next Harbor start and preserves any configured sign-in shortcut. When an installed cloud release is ready, the tray and mobile server can switch after mobile work finishes.
+
+On a trusted device, use the computer settings to start Harbor on all configured PCs. The gateway must remain online. Remote PCs need a reachable SSH connection and a Windows user session. VS Code can stay closed. Stopping workers pauses mobile subscriptions across visits, releases idle workers and keeps shared editors running. Finish active calls, tasks, approvals and screen sessions first. The gateway stays available for the start button. Turning it off from the Windows tray also disables remote startup.
+
 Background access stays pinned to the original Codex profile and routes. The desktop and phone share a chat owner. A reconnect restores subscriptions without repeating actions. Check history if a request lost its confirmation. Background files under mobile in globalStorage include chat and device IDs. Web Push subscriptions use current-user Windows DPAPI and return to VS Code secret storage when window mode resumes. See Computers for status and the Skills summary.
 
 ### Workspaces and files
@@ -137,7 +141,9 @@ Select another local NTFS volume. Harbor creates an owner and SYSTEM only direct
 
 ## Updates
 
-Starting with 2.8.0 the background owner tracks its Harbor version separately from Codex. Future upgrades wait for turns, approvals and queues to finish, check the candidate account and open chat directories, and keep the previous owner if verification fails. The first upgrade from older versions may take about two minutes once all clients disconnect. Update all participating PCs.
+After installing a release, run **Developer: Reload Window** or reopen VS Code on each updated PC. The Updates page displays the local background version when a process is registered for the selected profile. Idle processes may exit when all clients disconnect.
+
+Starting with 3.6.0, the window signals the current owner on activation and after an in-app installation. If Codex announces the account on startup, the candidate verifies the same identity twice before the handover. Active turns, calls, approvals and queues delay the switch. If an account or open chat cannot be verified, the previous owner stays available and retries with backoff up to 15 minutes. Clients may reconnect briefly. Check history and the queue before resending an unconfirmed request.
 
 The download icon opens release notes and the update action. Harbor checks GitHub Releases every 12 hours. Automatic installation is opt-in. The extension verifies signed packages before requesting installation from VS Code. Reload the window after active tasks finish.
 

@@ -35,13 +35,23 @@ function harbor(page,token){
             if(data?.kind!=="harbor")return;
             const {model:m,profileMode,skillsMode}=data;
             const status=({idle:"Можно проверить новую версию",available:"Доступно обновление "+m.target,
-                current:"Установлена последняя версия",installed:"Версия "+m.target+" установлена. Перезагрузите окно после работы.",
+                current:"Расширение обновлено",installed:"Версия "+m.target+" установлена. Перезагрузите окно после работы.",
                 installing:"Устанавливаем "+m.target+"…",network:"Не удалось связаться с GitHub",missing:"Пока нет доступных выпусков",
                 rate:"GitHub временно ограничил запросы",invalid:"Проверка пакета не пройдена",busy:"Обновление проверяется в другом окне",
                 failed:"VS Code не смог установить обновление"})[m.code]||"Не удалось проверить версию";
             for(const el of main.querySelectorAll(".version"))el.textContent="v"+m.version;
             const label=m.working&&m.code!=="installing"?"Проверяем GitHub…":status;
             byId("status").textContent=byId("update-status").textContent=label;
+            const owner=byId("local-owner"),running=m.owner;
+            owner.hidden=!running;
+            if(running){
+                const target=m.code==="installed"?m.target:m.version;
+                let info="Фоновый процесс на этом ПК · "+running.version;
+                if(running.target===target&&running.state==="waiting")info+=" · Ждём завершения задач и очереди";
+                else if(running.target===target&&running.state==="failed")info+=" · Проверка не прошла. Harbor повторит её автоматически.";
+                else if(running.version!==target)info+=" · Версии различаются. Harbor проверит переход автоматически.";
+                owner.textContent=info;
+            }
             byId("checked").textContent=m.at?"Последняя проверка · "+new Date(m.at).toLocaleString("ru-RU"):"Источник · GitHub Releases";
             byId("check").disabled=byId("install").disabled=byId("auto").disabled=m.working;
             byId("install").hidden=m.code!=="available";

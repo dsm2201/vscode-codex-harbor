@@ -25,6 +25,7 @@ const stateKey=(host,id)=>host+'@'+id
 const remaining=ms=>new Promise(r=>setTimeout(r,ms))
 let session=sessionStorage.getItem('desk.session')||''
 let device='',renewing
+let workerControls=false,paused=false,changing=false,workerEpoch=0,afterStart
 let stopped=false,hosts=[],toastTimer,modalId=0,mobile=false
 let notifyOn=get('notifications',false)
 const drafts=new Map()
@@ -43,6 +44,7 @@ function toast(s){
 }
 function gate(message){
   stopped=true
+  $('#worker-controls')?.remove()
   window.harborCall?.stop()
   $('#handoff-desk').hidden=true
   $('#gate').hidden=false
@@ -65,6 +67,7 @@ async function renew(){
 }
 async function call(action,args={},signal,again=true){
   let r,v
+  const generation=workerEpoch
   const submitted=session
   const controller=new AbortController()
   const cancel=()=>controller.abort()
@@ -101,6 +104,7 @@ async function call(action,args={},signal,again=true){
     gate(location.protocol==='https:'?'Проверь Tailscale. Для нового браузера или после отзыва доступа получи QR-код или приглашение через значок телефона в Harbor.':'Откройте раздел телефона в Codex Harbor на этом ПК.')
     throw Error('Сеанс закрыт.')
   }
+  if(!r.ok&&v.paused&&!paused&&!changing&&!stopped&&generation===workerEpoch)pauseWorkers()
   if(!r.ok)throw Error(v.error||'Ошибка запроса.')
   return v
 }
@@ -590,7 +594,7 @@ async function list(host,opts={}){
   finally{deviceStatus()}
 }
 function resume(s,manual=false){
-  if(s.busy)return
+  if(s.busy||paused)return
   if(s.id){
     s.abort?.abort()
     s.abort=new AbortController()
@@ -608,6 +612,7 @@ function resume(s,manual=false){
   }else connect(s,showDevice(s.host),null)
 }
 async function connect(s,host,pin){
+  if(paused)return
   if(!host){s.c.log.replaceChildren(btn('Выбрать чат',()=>picker(s)));s.title='Свободная карточка';label(s);return}
   s.host=host.id
   if(pin)s.id=pin.id
@@ -965,6 +970,7 @@ async function activity(){
   const open=$('#running')
   let pending=new Set()
   while(!stopped){
+    if(paused){await remaining(2000);continue}
     try{
       const {tasks}=await call('activity')
       if(stopped)return
@@ -1029,8 +1035,68 @@ async function screenView(h){
   }
   stop()
 }
+function workerReport(rows){
+  const labels={off:'уже отключён',idle:'свободен, завершается',shared:'работает в другом окне',
+    busy:'остался работать',detached:'отключён, ожидает простоя',ready:'на связи',
+    checking:'проверяется',unavailable:'нет связи'}
+  const list=el('div','worker-report')
+  for(const item of rows||[]){
+    const h=showDevice(item.id)
+    if(h)list.append(el('div','',h.name+' · '+(labels[item.state]||'проверь связь')+(item.version?' · '+item.version:'')))
+  }
+  return list
+}
+function pauseWorkers(results){
+  if(stopped)return
+  paused=true
+  workerEpoch++
+  for(const s of slots){s.epoch++;s.abort?.abort()}
+  if(dialog.open)dialog.close()
+  phone.silence()
+  $('#handoff-desk').hidden=true
+  $('#gate').hidden=false
+  $('#gate p').textContent=workerControls?'Чаты на паузе. Мобильный вход Harbor работает.':'Подключения приостановлены владельцем Harbor.'
+  $('#worker-controls')?.remove()
+  const area=el('div')
+  area.id='worker-controls'
+  area.append(workerReport(results))
+  if(workerControls)area.append(btn('Запустить Harbor на всех ПК',e=>changeWorkers('start',e.currentTarget,area),'retry'))
+  $('#gate').append(area)
+}
+async function changeWorkers(op,button,area){
+  if(changing||stopped||!workerControls)return
+  changing=true
+  button.disabled=true
+  const label=button.textContent
+  button.textContent=op==='start'?'Подключаю компьютеры…':'Проверяю задачи…'
+  area.querySelector('.worker-report')?.remove()
+  try{
+    const result=await call('workers',{op})
+    if(stopped)return
+    if(result.paused){pauseWorkers(result.results);return}
+    if(!paused){area.append(workerReport(result.results));return}
+    paused=false
+    workerEpoch++
+    $('#worker-controls')?.remove()
+    $('#gate').hidden=true
+    $('#handoff-desk').hidden=false
+    const start=afterStart
+    afterStart=null
+    if(start)start()
+    else for(const s of slots)resume(s)
+    toast(Array.from(workerReport(result.results).children,n=>n.textContent).join(' · ')||'Подключения возобновлены.')
+  }catch(e){if(!stopped)area.append(el('div','worker-report',e.message))}
+  finally{changing=false;button.disabled=false;button.textContent=label}
+}
 function preferences(){
   const active=modal('Компьютеры и настройки')
+  if(workerControls){
+    const area=el('section','workers')
+    area.append(row(btn('Запустить на всех ПК',e=>changeWorkers('start',e.currentTarget,area)),
+      btn('Завершить процессы Harbor',e=>changeWorkers('stop',e.currentTarget,area))),
+      el('small','','Остановятся свободные процессы на подключённых ПК. Вход с телефона останется доступен.'))
+    body.append(area)
+  }
   if(!mobile||device)body.append(row(btn('Рабочие места',places)))
   if(mobile)body.append(row(btn('Пока меня не было',()=>overview(slots[0],true)),btn('Вкладки VS Code',()=>overview(slots[0]))))
   if(mobile)phone.speechSettings(body)
@@ -1158,7 +1224,12 @@ async function init(){
   hosts=info.hosts
   mobile=!!info.mobile
   device=info.device||''
+  workerControls=!!(mobile&&device&&info.workers)
   if(mobile)phone.start(device,focus,openEvent,{get,save,toast,preferences})
+  if(info.paused){
+    pauseWorkers()
+    await new Promise(resolve=>{afterStart=resolve})
+  }
   $('#gate').hidden=true
   $('#handoff-desk').hidden=false
   $('#settings').onclick=$('#devices').onclick=preferences

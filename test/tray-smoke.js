@@ -10,7 +10,7 @@ async function run(){
     const base=fs.realpathSync.native(os.tmpdir());
     const root=fs.mkdtempSync(path.join(base,"harbor-tray-"));
     const v=require("../package.json").version;
-    let proc,done;
+    let proc,done,second;
     try{
         execFileSync("tar.exe",["-xf",path.resolve(__dirname,"../release/codex-handoff-"+v+".vsix"),"-C",root],{windowsHide:true});
         const source=path.join(root,"extension");
@@ -39,12 +39,22 @@ async function run(){
         done=new Promise((ok,fail)=>{proc.once("exit",ok);proc.once("error",fail);});
         for(let i=0;i<80&&proc.exitCode===null&&b.state(root,c)!=="online";i++)await pause(150);
         assert.equal(b.state(root,c),"online","Packaged tray did not start its standalone worker");
-        save(b.file(root,"stopped"),true);
-        for(let i=0;i<60&&proc.exitCode===null;i++)await pause(150);
+        const before=fs.readFileSync(b.file(root,"worker.lock"),"utf8");
+        const next={...c,id:randomUUID()};
+        save(b.file(root,"background.json"),next);
+        second=spawn(b.tray(root),["replace"],{windowsHide:true,cwd:root,stdio:"ignore",
+            env:{...process.env,APPDATA:root,LOCALAPPDATA:root,USERPROFILE:root}});
+        for(let i=0;i<100&&b.state(root,next)!=="online";i++)await pause(150);
         assert.equal(proc.exitCode,0);
+        assert.equal(b.state(root,next),"online");
+        assert.notEqual(fs.readFileSync(b.file(root,"worker.lock"),"utf8"),before);
+        save(b.file(root,"stopped"),true);
+        for(let i=0;i<60&&second.exitCode===null;i++)await pause(150);
+        assert.equal(second.exitCode,0);
         assert.ok(!fs.existsSync(b.file(root,"worker.lock")));
-        console.log("Packaged Windows tray, worker startup, private Serve stub and clean user stop passed");
+        console.log("Packaged tray, exclusive replacement, private Serve stub and clean user stop passed");
     }finally{
+        if(second&&second.exitCode===null){second.kill();await pause(600);}
         if(proc&&proc.exitCode===null){proc.kill();await done;await pause(600);}
         if(path.dirname(fs.realpathSync.native(root))===base)fs.rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});
     }
