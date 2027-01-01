@@ -16,6 +16,9 @@ test("Harbor introduces its own specialists on a voice handoff without sending a
     await f.start();
     f.handoff("Харбор, что ты умеешь?");f.handoff("Харбор, что ты умеешь?");
     assert.equal(f.log.length,1);assert.match(f.log[0],/Я Харбор.*Поддержка/);
+    f.handoff("Что ты умеешь, чем можешь помочь?", "x2","e2");
+    f.handoff("Какие сведения тебе доступны, вообще с чем ты можешь помочь?", "x3","e3");
+    assert.equal(f.log.length,3);assert.match(f.log[2],/карточки рабочих чатов/);
     assert.equal(f.asked.length,0);
 });
 function fixture(t,opts={}){
@@ -90,6 +93,8 @@ test("office voice requires v3, an authenticated account, no MCP, a temporary re
     assert.equal(cfg.clientManagedHandoffs,true);assert.equal(cfg.flushTranscriptTailOnSessionEnd,false);
     assert.equal(cfg.includeStartupContext,false);assert.equal(cfg.outputModality,"audio");
     assert.equal(cfg.transport.type,"webrtc");
+    assert.deepEqual(cfg.initialItems.map(x=>x.role),["developer","assistant"]);
+    assert.match(cfg.initialItems[0].text,/Поддержка/);assert.match(cfg.initialItems[1].text,/Я Харбор/);
     for(const text of [cfg.prompt,cfg.realtimeStartInstructions]){
         assert.match(text,/Ты Харбор/);assert.match(text,/Поддержка/);assert.ok(!text.includes(f.root));
     }
@@ -127,7 +132,7 @@ test("call events do not dispatch work, replay the transcript, or reveal unrelat
     f.emit("itemAdded",{item:{type:"handoff_request",input_transcript:"missing id"}});
     assert.equal(f.asked.length,0);
     f.v.pulse(true);
-    f.handoff();f.handoff();f.handoff("duplicate","delegation-1","event-2");
+    f.handoff();f.handoff();f.handoff(question+"?","new-handoff","new-event");f.handoff("duplicate","delegation-1","event-2");
     f.handoff("duplicate","delegation-2","event-1");
     await next();
     const status=f.v.pulse(true);

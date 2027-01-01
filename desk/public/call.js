@@ -275,7 +275,7 @@ function officeCall(office,params,player){
   if(!supported())return office.toast('Для звонка нужен HTTPS и браузер с поддержкой микрофона и WebRTC.')
   if(document.hidden)return
   const policy=params.dispatchScope?'Включена автоотправка проверок и рабочих задач, включая правки кода. ':'Поручения отправляются только после проверки на экране. '
-  if(!confirm('Позвонить оркестратору Harbor?\n\nЗвук и краткие ответы специалистов передаются в OpenAI. Ответы сохраняются в Harbor. '+(params.knowledge?'Включены знания. ':'')+policy+'При уходе в фон звонок завершится.'))return
+  if(!params.handsFree&&!confirm('Позвонить оркестратору Harbor?\n\nЗвук и краткие ответы специалистов передаются в OpenAI. Ответы сохраняются в Harbor. '+(params.knowledge?'Включены знания. ':'')+policy+'При уходе в фон звонок завершится.'))return
   if(player)player.claimed=true
   return connect({office,player,toast:office.toast,name:'',title:'Оркестратор',route:{office:true},params,send:office.send,mount:office.mount})
 }

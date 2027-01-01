@@ -4,12 +4,14 @@ const assert=require('node:assert/strict')
 module.exports=async({run,click,press,until,shot,output,pause,resize,count,expect,finish})=>{
   const {OfficeVoice}=require('../../lib/officeVoice')
   const original=OfficeVoice.prototype.start
-  let allowConnection
+  let allowConnection,instance,device
   const connection=new Promise(resolve=>{allowConnection=resolve})
   let emit,starts=0,stops=0,speech=0
   const heard=[]
   OfficeVoice.prototype.start=function(p){
     assert.equal(p.knowledge,true)
+    instance=this.office;device=this.client
+    if(starts===2)assert.equal(p.handsFree,true)
     this.create=({receive,dir})=>{
       const threadId='demo-realtime'
       emit=(method,payload)=>receive({method:'thread/realtime/'+method,params:{threadId,...payload}})
@@ -21,6 +23,8 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
           sandbox:{type:'readOnly',networkAccess:false},approvalPolicy:'untrusted'}
         if(method==='thread/realtime/start'){
           starts++
+          assert.equal(params.initialItems[0].role,'developer')
+          assert.match(params.initialItems[0].text,/Ты Харбор/)
           await connection
           emit('sdp',{sdp:'office-answer'});emit('started',{version:'v3'})
           return {}
@@ -170,17 +174,23 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     await click('#call-end')
     assert.ok(await until('!harborCall.active&&!harborOffice.active',4500))
     assert.equal(starts,2);assert.equal(count(),3)
+    instance.handsFree=id=>id===device
+    assert.ok(await until('document.querySelector(".of-options").textContent.includes("Режим без кнопок")',8000))
+    await run('window.confirm=()=>false')
     await run(dial,true)
     assert.ok(await until('welcomes.length===3&&welcomes[2].peak>0.01',3500))
     await click('#call-end')
     await pause(350)
     assert.ok(await run('!harborCall.active&&captureTimes.length===2'))
-    console.log('No capture during welcome or after early hang up')
+    assert.equal(starts,3)
+    console.log('Trusted hands-free dial, no capture during welcome or after early hang up')
     console.log('Opt-in Realtime dispatch, duplicate event, automatic result and hang up passed')
     console.log('Office WebRTC, live search, graph toggle, fold, explicit proposal, no resend, hang up passed')
   }finally{
     allowConnection()
     OfficeVoice.prototype.start=original
+    if(instance)delete instance.handsFree
+    await run('window.confirm=()=>true')
     await run('if(window.nativeContext)window.AudioContext=window.nativeContext')
     await run('if(window.originalStart)AudioBufferSourceNode.prototype.start=window.originalStart')
     await run('harborCall.stop();delete navigator.wakeLock;window.RTCPeerConnection=window.savedPeer;navigator.mediaDevices.getUserMedia=window.savedMedia')

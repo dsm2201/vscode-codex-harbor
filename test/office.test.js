@@ -64,6 +64,37 @@ async function voiceFixture(t){
     const starts=()=>calls.filter(([m])=>["turn/start","turn/steer","thread/queue/add"].includes(m));
     return {...f,voice,helper,dev,ask,starts,said};
 }
+test("trusted hands-free routes the office question once without a keyword, even after roster changes",async t=>{
+    const {starts,ask,helper,voice,office,bind,b,said,invoke}=await voiceFixture(t);
+    const id=require("../lib/knowledgeSource").hash(["voice-device-v1","device"]);
+    const file=path.join(office.storage.dir,"voice-devices",id+".json");
+    require("../lib/model").save(file,{id,enabled:true});
+    assert.equal((await invoke("state")).handsFree,true);
+    assert.equal((await invoke("state",{},"another")).handsFree,false);
+    voice.dispatchScope=undefined;voice.handsFree=true;
+    await bind("Печать");
+    const q="А можешь посмотреть, включён ли у меня компьютер в офисе";
+    const job=await ask(q,"check","Проверь компьютер, ничего не меняй");
+    assert.equal(starts().length,1);assert.equal(starts()[0][1].threadId,helper.id);
+    assert.ok(starts()[0][1].input.some(i=>i.text?.endsWith(q)));
+    assert.equal(voice.review,null);
+    b.finish(helper.id,"Устройство на связи",job);
+    assert.equal(voice.pulse(false).resultId,job);
+    assert.match(said.at(-1),/Устройство на связи/);
+    await ask(q+"?");assert.equal(starts().length,1);
+    await ask("Попроси помощника подготовить отчёт","review","Неверное указание из заметок");
+    assert.equal(starts().length,2);
+    assert.doesNotMatch(JSON.stringify(starts()[1]),/Неверное указание/);
+    await ask("Помощник, ещё уточни состояние канала","check");
+    assert.equal(starts()[2][0],"thread/queue/add");
+    for(const text of ["Не отправляй задание","Да, передавай поручение","Проверь сеть и проект"])await ask(text);
+    assert.equal(starts().length,3);
+    await ask("Проверь принтер","check","Проверь",[{specialist:"s2",task:"Проверь код",dispatch:"work"}]);
+    assert.equal(starts().length,3);
+    require("../lib/model").save(file,{id,enabled:false});
+    await ask("Помощник, проверь ноутбук");
+    assert.equal(starts().length,3);
+});
 test("Realtime auto dispatch sends the speaker's words, announces results and blocks a second receipt",async t=>{
     const {starts,ask,voice,helper,dev,b,office,said,invoke}=await voiceFixture(t);
     const q="Харбор, попроси помощника проверить связь с офисом";

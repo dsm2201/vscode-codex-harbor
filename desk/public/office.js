@@ -107,7 +107,8 @@
     const mode=node('select'),automatic=node('input')
     automatic.type='checkbox'
     automatic.setAttribute('aria-label','Автоотправка в звонке')
-    const dispatchKey=()=> 'hd.voiceDispatch.'+model.dispatchScope
+    const dispatchKey=()=>model.handsFree?'hd.handsFree.'+model.voiceDevice:'hd.voiceDispatch.'+model.dispatchScope
+    const autoHelp=node('small')
     function updateMode(){
       automatic.disabled=mode.disabled||mode.value!=='realtime'||!model.dispatchScope||!model.roles.length
       dialogue.dispatch(automatic.checked&&mode.value==='realtime')
@@ -126,14 +127,13 @@
       const autoLabel=label('Автоотправка в звонке',automatic)
       autoLabel.className='of-bell'
       automatic.onchange=()=>{
-        if(automatic.checked&&!confirm('Разрешить автоотправку с этого устройства в звонках Realtime?\n\nПроверки и рабочие задачи, включая правки кода, сразу попадут в чат специалиста с его правами. Финансы и опасные действия требуют проверки. Распознавание речи и оценка риска могут ошибаться.'))automatic.checked=false
+        if(automatic.checked&&!confirm(model.handsFree?'Передавать поручения выбранному специалисту без проверки на экране? Системные разрешения и платежи подтверждаются отдельно.':'Разрешить автоотправку с этого устройства в звонках Realtime?\n\nПроверки и рабочие задачи, включая правки кода, сразу попадут в чат специалиста с его правами. Финансы и опасные действия требуют проверки. Распознавание речи и оценка риска могут ошибаться.'))automatic.checked=false
         try{localStorage.setItem(dispatchKey(),automatic.checked?'on':'off')}
         catch{notice('Выбор действует только до закрытия панели.')}
         updateMode()
       }
       updateMode()
-      dialogue.more.append(label('Режим звонка',mode),autoLabel,
-        node('small','','Realtime · проверки и работа с кодом. Финансы и опасные действия подтверждаются вручную. После изменения карточек включите заново.'))
+      dialogue.more.append(label('Режим звонка',mode),autoLabel,autoHelp)
     }
     const conversation={
       send:voice,toast:notice,
@@ -174,7 +174,10 @@
         if(!alive||document.hidden||!active('chat')||calls.active||talk.active)return
         notice('')
         const params=dialogue.voiceOptions()
-        if(!params.job&&automatic.checked&&!automatic.disabled)params.dispatchScope=model.dispatchScope
+        if(!params.job&&automatic.checked&&!automatic.disabled){
+          if(model.handsFree)params.handsFree=true
+          else params.dispatchScope=model.dispatchScope
+        }
         return calls.officeCall(conversation,params,audio)
       }finally{if(!audio?.claimed)audio?.close()}
     }
@@ -261,9 +264,10 @@
         if(!alive)return
         const rolesChanged=JSON.stringify(data.roles)!==JSON.stringify(previous?.roles)
         model=data
-        if(calls&&data.dispatchScope!==previous?.dispatchScope){
-          automatic.checked=false
-          try{automatic.checked=!!data.dispatchScope&&localStorage.getItem(dispatchKey())==='on'}catch{}
+        if(calls&&(data.dispatchScope!==previous?.dispatchScope||data.handsFree!==previous?.handsFree)){
+          automatic.checked=!!data.handsFree
+          try{const saved=localStorage.getItem(dispatchKey());automatic.checked=data.handsFree?saved!=='off':!!data.dispatchScope&&saved==='on'}catch{}
+          autoHelp.textContent=data.handsFree?'Режим без кнопок для этого устройства. Harbor сам передаст задачу одному специалисту. При неоднозначности уточнит голосом. Системные разрешения и платежи подтверждаются отдельно.':'Realtime · проверки и работа с кодом. Финансы и опасные действия подтверждаются вручную. После изменения карточек включите заново.'
           updateMode()
         }
         if(renderDirectory&&(rolesChanged||JSON.stringify([data.directory,data.excluded])!==JSON.stringify([previous?.directory,previous?.excluded])))renderDirectory()
