@@ -162,13 +162,17 @@
       if(calls.owns(conversation))return calls.officeCall(conversation)
       if(calls.active)return notice('Завершите предыдущий звонок.')
       if(draft||busy)return notice('Проверьте или отмените текущее поручение.')
-      if(page!=='chat')show('chat')
-      await entering
-      if(!alive||document.hidden||!active('chat')||calls.active||talk.active)return
-      notice('')
-      const params=dialogue.voiceOptions()
-      if(!params.job&&automatic.checked&&!automatic.disabled)params.dispatchScope=model.dispatchScope
-      return calls.officeCall(conversation,params)
+      // iOS needs the audio context activated in the tap, before any RPC.
+      const audio=calls.prepareWelcome(rpc)
+      try{
+        if(page!=='chat')show('chat')
+        await entering
+        if(!alive||document.hidden||!active('chat')||calls.active||talk.active)return
+        notice('')
+        const params=dialogue.voiceOptions()
+        if(!params.job&&automatic.checked&&!automatic.disabled)params.dispatchScope=model.dispatchScope
+        return calls.officeCall(conversation,params,audio)
+      }finally{if(!audio?.claimed)audio?.close()}
     }
     const receivers=box(role,bell,dialogue.controls)
     composer.append(review,receivers,line,box(record,pause,interrupt,submit))

@@ -94,11 +94,9 @@
       window.harborMobile?.silence()
       const v=live={Recognition,entry:rpc({op:'call'}),queue:[]}
       status('Подключаю микрофон')
-      v.entry.then(()=>{
-        if(live!==v)return
-        if(!v.paused)say(greeting)
-        return refresh()
-      }).catch(()=>{if(live===v)close('Не удалось открыть журнал звонка.')})
+      v.entry.then(refresh).catch(()=>{if(live===v)close('Не удалось открыть журнал звонка.')})
+      // Start browser speech during the tap, before the call log responds.
+      say(greeting)
       navigator.wakeLock?.request('screen').then(lock=>{if(live===v)v.lock=lock;else void lock.release()}).catch(()=>{})
     }
     function pause(){

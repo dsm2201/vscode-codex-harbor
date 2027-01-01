@@ -51,8 +51,10 @@ function draw(v){
     detail=v.mic?'Устанавливаю связь с Codex':'Разрешите доступ к микрофону'
   }else if(pending){
     mode='wait';status='Жду подтверждения';detail='Микрофон на паузе. Проверьте запрос в чате.'
-  }else if(v.blocked){
+  }else if(v.blocked||v.introBlocked){
     mode='wait';status='Включите звук';detail='Браузер приостановил воспроизведение'
+  }else if(v.intro&&!v.intro.started){
+    mode='loading';status='Готовлю приветствие';detail='Микрофон на паузе'
   }else if(v.intro){
     mode='speaking';status='Говорю';detail='Приветствие · микрофон на паузе'
   }else if(now<v.speaking){
@@ -78,11 +80,11 @@ function draw(v){
     detail=v.report?.resultId?'Откройте ответ специалиста в поручениях.':'Ответ доступен в диалоге.'
     status=v.report?.resultId?'Ответ готов':'Проверьте озвучку';mode='wait'
   }
-  dialog.toggleAttribute('data-urgent',!!(pending||unavailable||v.blocked||proposal||silent))
+  dialog.toggleAttribute('data-urgent',!!(pending||unavailable||v.blocked||v.introBlocked||proposal||silent))
   dialog.dataset.mode=mode
   changed($('call-status'),status)
   changed($('call-detail'),detail)
-  action.hidden=!proposal&&!silent&&!v.blocked&&!(pending&&state?.pending?.length)
+  action.hidden=!proposal&&!silent&&!v.blocked&&!v.introBlocked&&!(pending&&state?.pending?.length)
   changed(action,proposal?'Проверить поручение':silent?'К ответу':pending?'Проверить запрос':'Включить звук')
   mute.disabled=!v.ready||!!pending
   mute.setAttribute('aria-pressed',String(!!v.muted))
@@ -93,7 +95,7 @@ function draw(v){
   const caption=((user?v.report?.user:v.report?.assistant)||'').replace(/\s+([,.!?])/g,'$1').trim()
   const value=caption.length>136?'…'+caption.slice(-135):caption
   changed($('call-you'),user?value:'')
-  changed($('call-answer'),v.intro?.text||(user?'':value))
+  changed($('call-answer'),v.intro?.started?v.intro.text:user?'':value)
   stage.render(mode,v.graph,v.amplitude)
 }
 async function keepAwake(v){
@@ -108,7 +110,10 @@ function stop(message){
   const v=live
   if(!v)return
   live=null
-  if(v.intro){clearTimeout(v.introTimer);v.intro=null;window.speechSynthesis.cancel()}
+  clearTimeout(v.introTimer)
+  if(v.intro?.speech)window.speechSynthesis.cancel()
+  v.intro=null
+  v.player?.close()
   clearInterval(v.timer)
   clearTimeout(v.next)
   v.abort.abort()
@@ -149,30 +154,81 @@ async function pulse(v){
   }catch(e){if(live===v)stop(e.message)}
   finally{v.polling=false}
 }
-// Realtime may accept appendSpeech but send silence before the first user turn.
-// Play the welcome locally, once per connected call, outside the advisor.
+// The gateway renders a fixed WAV. Neither a transcript nor an acknowledged
+// Realtime append proves the phone received audio before the first user turn.
+function prepareWelcome(rpc){
+  let ctx
+  try{
+    ctx=new (window.AudioContext||window.webkitAudioContext)()
+    void ctx.resume().catch(()=>{})
+    const prime=ctx.createBufferSource()
+    prime.buffer=ctx.createBuffer(1,1,ctx.sampleRate)
+    prime.connect(ctx.destination)
+    prime.start()
+  }catch{void ctx?.close().catch(()=>{});return}
+  const buffer=rpc({op:'welcomeAudio'}).then(async({wav})=>{
+    if(!wav||ctx.state==='closed')return
+    const bytes=Uint8Array.from(atob(wav),c=>c.charCodeAt(0))
+    const decoded=await ctx.decodeAudioData(bytes.buffer)
+    if(decoded.duration>=2&&decoded.duration<=11&&decoded.getChannelData(0).some(x=>Math.abs(x)>0.01))return decoded
+  }).catch(()=>null)
+  return {ctx,buffer,close(){if(ctx.state!=='closed')void ctx.close().catch(()=>{})}}
+}
 function welcome(v){
   if(!v.office||!v.ready||v!==live||v.greeted||v.blocked||v.closing||v.disconnected)return
   v.greeted=true
   const text=window.officeTalk.greeting
+  v.intro={text}
   const finish=failed=>{
     if(live!==v||!v.intro)return
     clearTimeout(v.introTimer)
+    const speech=v.intro.speech
     v.intro=null
-    if(failed)v.toast(text)
+    if(failed&&speech)speechSynthesis.cancel()
+    v.introBlocked=false
+    v.player?.close()
+    if(failed)v.toast('Не удалось воспроизвести приветствие. Можно говорить.')
     draw(v)
   }
-  try{
-    const u=v.intro=new SpeechSynthesisUtterance(text)
-    u.lang='ru-RU'
-    const voice=speechSynthesis.getVoices().find(i=>i.localService&&/^ru/i.test(i.lang))
-    if(voice)u.voice=voice
-    u.onend=()=>finish(false)
-    u.onerror=()=>finish(true)
-    v.introTimer=setTimeout(()=>{finish(true);speechSynthesis.cancel()},12000)
-    draw(v)
-    speechSynthesis.speak(u)
-  }catch{if(v.intro)finish(true);else v.toast(text)}
+  const timeout=ms=>{
+    clearTimeout(v.introTimer)
+    v.introTimer=setTimeout(()=>finish(true),ms)
+  }
+  timeout(8000)
+  draw(v)
+  void Promise.resolve(v.player?.buffer).then(buffer=>{
+    if(v!==live||!v.intro)return
+    if(!buffer){
+      const u=v.intro.speech=new SpeechSynthesisUtterance(text)
+      u.lang='ru-RU'
+      u.onstart=()=>{if(v===live&&v.intro){v.intro.started=true;draw(v)}}
+      u.onend=()=>finish(false)
+      u.onerror=()=>finish(true)
+      timeout(12000)
+      speechSynthesis.speak(u)
+      return
+    }
+    const {ctx}=v.player
+    const source=ctx.createBufferSource()
+    source.buffer=buffer
+    source.connect(ctx.destination)
+    source.onended=()=>finish(false)
+    const play=()=>{
+      if(v!==live||!v.intro||v.intro.started||ctx.state!=='running')return
+      v.intro.started=true
+      v.introBlocked=false
+      timeout(12000)
+      source.start()
+      draw(v)
+    }
+    if(ctx.state==='running')play()
+    else{
+      v.introBlocked=true
+      v.intro.unlock=()=>ctx.resume().then(play).catch(()=>{})
+      v.intro.unlock()
+      draw(v)
+    }
+  }).catch(()=>finish(true))
 }
 async function sound(v){
   try{await v.audio.play();v.blocked=false}catch{v.blocked=true}
@@ -275,15 +331,16 @@ async function begin(s,{call,host,toast,visit}){
 function supported(){
   return !!(window.isSecureContext&&navigator.mediaDevices?.getUserMedia&&window.RTCPeerConnection)
 }
-function officeCall(office,params){
+function officeCall(office,params,player){
   if(live){if(live.office===office)show(live);return}
   if(!supported())return office.toast('Для звонка нужен HTTPS и браузер с поддержкой микрофона и WebRTC.')
   if(document.hidden)return
   const policy=params.dispatchScope?'Включена автоотправка проверок и рабочих задач, включая правки кода. ':'Поручения отправляются только после проверки на экране. '
   if(!confirm('Позвонить оркестратору Harbor?\n\nЗвук и краткие ответы специалистов передаются в OpenAI. Ответы сохраняются в Harbor. '+(params.knowledge?'Включены знания. ':'')+policy+'При уходе в фон звонок завершится.'))return
-  return connect({office,toast:office.toast,name:'',title:'Оркестратор',route:{office:true},params,send:office.send,mount:office.mount})
+  if(player)player.claimed=true
+  return connect({office,player,toast:office.toast,name:'',title:'Оркестратор',route:{office:true},params,send:office.send,mount:office.mount})
 }
-async function connect({s,office,toast,name,title,route,params,send,mount}){
+async function connect({s,office,player,toast,name,title,route,params,send,mount}){
   window.harborMobile.silence()
   route.callId=crypto.randomUUID()
   const routeGraph={nodes:[{id:'home',title:'Harbor',kind:'home'}],edges:[]}
@@ -291,7 +348,7 @@ async function connect({s,office,toast,name,title,route,params,send,mount}){
     routeGraph.nodes.push({id:'device',title:name,kind:'device'},{id:'chat',title,kind:'chat'})
     routeGraph.edges.push(['home','device'],['home','chat'],['device','chat'])
   }
-  const v=live={s,office,host:name,toast,since:Date.now(),epoch:s?.epoch,energy:0,abort:new AbortController(),
+  const v=live={s,office,player,host:name,toast,since:Date.now(),epoch:s?.epoch,energy:0,abort:new AbortController(),
     routeGraph,graph:stage.enabled?routeGraph:null,mapRev:0,
     audio:new Audio(),bar:document.createElement('div'),summary:document.createElement('button')}
   v.rpc=(op,args)=>send({...route,op,...args},op==='stop'?undefined:v.abort.signal)
@@ -363,7 +420,10 @@ mute.onclick=()=>{if(live){live.muted=!live.muted;draw(live)}}
 action.onclick=()=>{
   if(!live)return
   if(live.s?.state?.pending?.length){fold();live.s.openQuestion()}
-  else if(live.blocked)void sound(live)
+  else if(live.blocked||live.introBlocked){
+    if(live.introBlocked)void live.intro.unlock()
+    if(live.blocked)void sound(live)
+  }
   else if(live.office&&live.report?.review&&live.reviewed!==live.report.review){
     live.reviewed=live.report.review
     fold()
@@ -379,7 +439,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
 window.addEventListener('pagehide',()=>stop())
 window.addEventListener('offline',()=>stop('Нет сети. Звонок завершён.'))
 $('handoff-desk').addEventListener('hd-active',e=>{if(live?.s&&live.s.i!==e.detail)stop('Звонок завершён при переходе в другой чат.')})
-window.harborCall={wire,update,stop,supported,officeCall,
+window.harborCall={wire,update,stop,supported,officeCall,prepareWelcome,
   leaving(s){if(live?.s===s)stop()},
   owns(office){return !!office&&live?.office===office},
   get active(){return !!live}}

@@ -20,7 +20,7 @@ function send(method,params={},sessionId=ses){
  const id=++seq;return new Promise((ok,no)=>{pending.set(id,[ok,no]);processChrome.stdio[3].write(JSON.stringify({id,method,params,sessionId:sessionId||undefined})+'\0')});
 }
 
-async function run(expression){const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},ses);if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);return r.result.value;}
+async function run(expression,userGesture=false){const r=await send('Runtime.evaluate',{expression,userGesture:userGesture===true,returnByValue:true,awaitPromise:true},ses);if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);return r.result.value;}
 async function resize(width,dark=false,height=880){
  await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:dark?'dark':'light'}]}); await pause(125)

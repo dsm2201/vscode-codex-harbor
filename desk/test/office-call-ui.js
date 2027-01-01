@@ -32,14 +32,37 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
   try{
     await press('Диалог')
     const greeting='Привет! Я Харбор, твой помощник и координатор специалистов. Чем могу помочь?'
-    await run('window.confirm=()=>true;window.welcomes=[];speechSynthesis.speak=u=>{welcomes.push([u.lang,u.text,testTrack.enabled]);window.intro=u}')
-    await press('Позвонить')
-    assert.ok(await until('welcomes.length===1',6000))
+    await run('('+function(){
+      window.confirm=()=>true
+      window.welcomes=[]
+      window.synthCalls=0
+      speechSynthesis.speak=()=>{synthCalls++}
+      const start=window.originalStart=AudioBufferSourceNode.prototype.start
+      AudioBufferSourceNode.prototype.start=function(...args){
+        if(this.buffer.duration>1){
+          const meter=this.context.createAnalyser()
+          this.connect(meter)
+          const samples=new Float32Array(meter.fftSize)
+          const item={mic:testTrack.enabled,seconds:this.buffer.duration,peak:0}
+          welcomes.push(item)
+          const timer=setInterval(()=>{
+            meter.getFloatTimeDomainData(samples)
+            item.peak=Math.max(item.peak,...samples)
+          },40)
+          this.addEventListener('ended',()=>clearInterval(timer))
+        }
+        return start.apply(this,args)
+      }
+    }.toString()+')()')
+    const dial='[...document.querySelectorAll("#body button")].find(b=>b.textContent==="Позвонить").click()'
+    await run(dial,true)
+    assert.ok(await until('welcomes.length===1',10000),await run('[document.querySelector("#call").innerText,synthCalls]'))
     await run('testPeer.channel.onopen();testPeer.onconnectionstatechange()')
-    assert.deepEqual(await run('welcomes'),[['ru-RU',greeting,false]])
+    assert.ok(await until('welcomes[0].peak>0.01',3500))
+    assert.equal(await run('welcomes[0].mic||synthCalls>0'),false)
     assert.equal(await run('document.querySelector("#call-answer").textContent'),greeting)
-    await run('intro.onend()')
-    assert.ok(await until('harborOffice.active&&testPeer?.remoteDescription?.sdp==="office-answer"&&testTrack.enabled',5000),
+    console.log('Welcome audio',await run('welcomes[0]'))
+    assert.ok(await until('harborOffice.active&&testPeer?.remoteDescription?.sdp==="office-answer"&&testTrack.enabled',12000),
       await run('document.querySelector("#body").innerText'))
     assert.equal(await run('document.querySelector("#call-title").textContent'),'Оркестратор')
     assert.ok(await until('document.querySelector("#call-points").children.length>1'))
@@ -105,10 +128,20 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     await click(auto)
     assert.ok(await run('document.querySelector('+JSON.stringify(auto)+').checked'))
     await shot(output+'-dispatch',390,844)
+    // Simulate a launch without audio permission (for example via a shortcut).
+    await run('('+function(){
+      window.nativeContext=AudioContext
+      window.AudioContext=class extends nativeContext{
+        constructor(){super();this.suspend()}
+        resume(){return window.enableSound?super.resume():Promise.reject(Error('gesture required'))}
+      }
+    }.toString()+')()')
     await press('Позвонить')
-    assert.ok(await until('welcomes.length===2',6000))
-    await run('intro.onend()')
-    assert.ok(await until('harborOffice.active&&testTrack.enabled',5000))
+    assert.ok(await until('document.querySelector("#call-status").textContent==="Включите звук"',6000))
+    assert.ok(await run('welcomes.length===1&&!testTrack.enabled&&!document.querySelector("#call-action").hidden'))
+    await run('window.enableSound=true;document.querySelector("#call-action").click()',true)
+    assert.ok(await until('harborOffice.active&&testTrack.enabled',12000))
+    assert.equal(await run('welcomes.length===2&&welcomes[1].peak>0.01&&!synthCalls'),true)
     emit('itemAdded',message);emit('itemAdded',message)
     assert.ok(await until('document.querySelector("#call-status").textContent==="Жду специалиста"',6000),heard.join(' '))
     assert.equal(count(),3)
@@ -123,6 +156,8 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     console.log('Office WebRTC, live search, graph toggle, fold, explicit proposal, no resend, hang up passed')
   }finally{
     OfficeVoice.prototype.start=original
+    await run('if(window.nativeContext)window.AudioContext=window.nativeContext')
+    await run('if(window.originalStart)AudioBufferSourceNode.prototype.start=window.originalStart')
     await run('harborCall.stop();delete navigator.wakeLock;window.RTCPeerConnection=window.savedPeer;navigator.mediaDevices.getUserMedia=window.savedMedia')
   }
 }
