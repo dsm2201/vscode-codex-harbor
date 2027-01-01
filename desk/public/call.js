@@ -5,7 +5,7 @@ const dialog=$('call'),mute=$('call-mute'),action=$('call-action')
 const buttons=new Map(),stage=window.harborStage
 let live,consent
 const changed=(node,text)=>{if(node.textContent!==text)node.textContent=text}
-const activities={knowledge:'Ищу в знаниях',advice:'Готовлю ответ',command:'Выполняю команду',files:'Изменяю файлы',search:'Ищу информацию',
+const activities={specialist:'Жду специалиста',knowledge:'Ищу в знаниях',advice:'Готовлю ответ',command:'Выполняю команду',files:'Изменяю файлы',search:'Ищу информацию',
   tool:'Проверяю данные',thinking:'Думаю'}
 function update(s){
   const b=buttons.get(s)
@@ -68,9 +68,14 @@ function draw(v){
     mode='wait';status='Жду ответ';detail='Связь есть, новых событий от Codex пока нет'
   }
   const proposal=review&&!pending&&!v.blocked&&!unavailable&&v.ready
-  const silent=v.office&&v.report?.silent&&!v.blocked&&!unavailable
+  const missingAudio=v.report?.resultId&&v.report.resultId!==v.openedResult&&now-v.resultAt>8500&&
+    !(v.speaking>=v.resultAt||v.heard>=v.resultAt)
+  const silent=v.office&&(v.report?.silent||missingAudio)&&!v.blocked&&!unavailable
   if(proposal)detail='Есть предложение. Проверьте текст и получателя.'
-  else if(silent){detail='Ответ доступен в диалоге.';status='Проверьте озвучку';mode='wait'}
+  else if(silent){
+    detail=v.report?.resultId?'Откройте ответ специалиста в поручениях.':'Ответ доступен в диалоге.'
+    status=v.report?.resultId?'Ответ готов':'Проверьте озвучку';mode='wait'
+  }
   dialog.toggleAttribute('data-urgent',!!(pending||unavailable||v.blocked||proposal||silent))
   dialog.dataset.mode=mode
   changed($('call-status'),status)
@@ -124,12 +129,16 @@ async function pulse(v){
   v.polling=true
   try{
     const rev=v.mapRev
-    const reply=await v.rpc('pulse',{map:stage.enabled})
+    const now=Date.now()
+    const reply=await v.rpc('pulse',{map:stage.enabled,...(v.office?{busy:!!v.blocked||now<v.speaking||now<v.heard}:{})})
     if(live!==v)return
     if(reply.ended)return stop('Звонок окончен. Задачи остаются в чате.')
     if(v.closing)return stop('Голосовая связь прервалась. Проверьте чат перед новым звонком.')
     if(!reply.live)throw Error('Звонок завершён.')
     if(rev===v.mapRev&&stage.enabled)v.graph=reply.graph||v.routeGraph
+    // A successful RPC only acknowledges the text. Do not retry an uncertain
+    // readout. Offer the exact receipt when the media channel stays quiet.
+    if(reply.resultId&&reply.resultId!==v.report?.resultId)v.resultAt=Date.now()
     v.report=reply
     v.ping=Date.now()
     draw(v)
@@ -240,7 +249,7 @@ function officeCall(office,params){
   if(live){if(live.office===office)show(live);return}
   if(!supported())return office.toast('Для звонка нужен HTTPS и браузер с поддержкой микрофона и WebRTC.')
   if(document.hidden)return
-  if(!confirm('Позвонить оркестратору Harbor?\n\nЗвук передаётся в OpenAI. Ответы по делам сохраняются в диалоге Harbor. '+(params.knowledge?'Включены знания. ':'')+'Поручения отправляются только после проверки на экране. При уходе в фон звонок завершится.'))return
+  if(!confirm('Позвонить оркестратору Harbor?\n\nЗвук и краткие ответы специалистов передаются в OpenAI. Ответы сохраняются в Harbor. '+(params.knowledge?'Включены знания. ':'')+'Поручения отправляются только после проверки на экране. При уходе в фон звонок завершится.'))return
   return connect({office,toast:office.toast,name:'',title:'Оркестратор',route:{office:true},params,send:office.send,mount:office.mount})
 }
 async function connect({s,office,toast,name,title,route,params,send,mount}){
@@ -324,10 +333,14 @@ action.onclick=()=>{
   if(!live)return
   if(live.s?.state?.pending?.length){fold();live.s.openQuestion()}
   else if(live.blocked)void sound(live)
-  else if(live.office&&live.report?.review){
+  else if(live.office&&live.report?.review&&live.reviewed!==live.report.review){
     live.reviewed=live.report.review
     fold()
     live.office.review(live.reviewed)
+  }else if(live.office&&live.report?.resultId){
+    live.openedResult=live.report.resultId
+    fold()
+    live.office.openResult(live.openedResult)
   }else if(live.office&&live.report?.silent){fold();live.office.openChat()}
 }
 dialog.oncancel=e=>{e.preventDefault();stop()}

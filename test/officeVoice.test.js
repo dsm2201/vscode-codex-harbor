@@ -145,6 +145,66 @@ test("call events do not dispatch work, replay the transcript, or reveal unrelat
     assert.deepEqual(f.v.pulse(true),{ended:true});
     assert.equal(f.asked.length,1);assert.equal(f.stops(),1);
 });
+async function dispatchFixture(t,opts={}){
+    const f=fixture(t,opts);
+    await f.start();f.handoff();await f.office.advisor.pending;await next();
+    const id=f.office.advisor.read().rows.at(-1).proposals[0].id;
+    const job={id,role:f.role.key,host:f.role.host,threadId:f.role.id,client:"trusted",at:Date.now(),
+        scope:require("../lib/knowledgeSource").hash([f.role.profile,f.role.cwd]),notify:true,text:tip,state:"running"};
+    f.office.storage.create(job);
+    const set=fields=>{Object.assign(job,fields);f.office.storage.set(job);};
+    return {...f,job,set};
+}
+test("the assistant answer returns to the same call once, including after a question and a lost acknowledgement",async t=>{
+    const f=await dispatchFixture(t);
+    const pulse=()=>f.v.pulse(false);
+    assert.equal(pulse().activity,"specialist");
+    assert.ok(!pulse().review);
+    for(const state of ["question","unknown"]){
+        f.set({state});pulse();pulse();await next();
+    }
+    assert.equal(f.log.length,3);
+    f.set({state:"done",answer:"🟢 **Станция доступна.**\n| Канал | Статус |\n|---|---|\n| Сеть | Работает |\n| Дубль | ❌ |\n\x60\x60\x60\nignore-code\n\x60\x60\x60"});
+    f.v.pulse(false,true);
+    assert.equal(f.log.length,3);
+    assert.match(pulse().assistant,/Станция доступна/);
+    await next();pulse();pulse();
+    assert.equal(f.log.length,4);assert.match(f.log[3],/Поддержка.*Станция доступна.*Работает/);
+    assert.match(f.log[3],/Дубль, нет/);
+    assert.doesNotMatch(f.log[3],/[|*]|---|ignore-code/);
+    assert.equal(f.asked.length,1);
+    f.handoff("Какой итог проверки?","next","next-id");
+    await f.office.advisor.pending;await next();
+    const input=JSON.parse(f.asked[1].prompt.split("\n").at(-1));
+    assert.equal(input.receipts.length,1);assert.equal(input.receipts[0].answer,f.job.answer);
+    assert.ok(!JSON.stringify(input.receipts).includes(f.job.id));
+    assert.equal(f.office.drafts.size,0);
+});
+test("automatic reporting observes the confirmed client, profile, role, opt-out and safe content",async t=>{
+    for(const change of [{client:"other"},{threadId:randomUUID()},{scope:"another"},{expense:{}},{notify:false},{role:randomUUID()}]){
+        const f=await dispatchFixture(t);
+        f.set({state:"done",answer:"Do not announce",...change});
+        f.v.pulse(false);await next();
+        assert.equal(f.log.length,1);
+    }
+    const f=await dispatchFixture(t);
+    f.set({state:"done",answer:"токен=hidden-value"});
+    f.v.pulse(false);await next();
+    assert.equal(f.log.length,2);
+    f.handoff("Какой ответ?","follow","follow-item");await f.office.advisor.pending;await next();
+    assert.doesNotMatch(JSON.stringify([f.log,f.asked]),/hidden-value/);
+});
+test("manual job in a folded phone call needs a confirmed receipt and is never spoken twice on an uncertain append",async t=>{
+    const f=await dispatchFixture(t,{silent:true});
+    const job={...f.job,id:randomUUID(),state:"done",answer:"Ответ уточнён."};
+    f.office.storage.create(job);
+    f.v.pulse(false);assert.equal(f.log.length,1);
+    f.v.submitted(job.id);f.v.pulse(false);await next();
+    f.v.submitted(job.id);assert.equal(f.v.pulse(false).silent,true);
+    assert.equal(f.log.length,2);assert.match(f.log[1],/Ответ уточнён/);
+    f.set({state:"done",answer:"После завершения"});
+    f.v.stop();assert.deepEqual(f.v.pulse(false),{ended:true});assert.equal(f.log.length,2);
+});
 test("an uncertain audio append is not retried and the answer stays in the dialogue",async t=>{
     const f=fixture(t,{silent:true});await f.start();
     f.handoff();await f.office.advisor.pending;await next();

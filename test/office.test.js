@@ -207,6 +207,38 @@ test("isolated AI proposal has no side effects until preview and confirmation, o
     assert.equal(calls.filter(([m])=>m==="turn/start").length,1);
     await assert.rejects(invoke("draft",args));
 });
+test("follow-up after reopening uses the same device's receipt, never another topic, device or changed specialist",async t=>{
+    const {invoke,bind,office,root,desk,calls,a}=fixture(t);
+    const r=await bind("Печать");
+    office.advisor.run=async()=>({answer:"Предлагаю проверить.",sources:[],proposals:[{specialist:"s1",task:"Проверить принтер"}]});
+    await invoke("ask",{nonce:randomUUID(),text:"Проверка печати"});
+    await office.advisor.pending;
+    const id=office.advisor.read().rows.at(-1).proposals[0].id;
+    await invoke("submit",await invoke("draft",{proposal:id}));
+    const mirror=new Office(root,desk);
+    t.after(()=>mirror.dispose());
+    let data;
+    mirror.advisor.run=async ({prompt})=>{
+        data=JSON.parse(prompt.split("\n").at(-1));
+        return {answer:"Итог",sources:[],proposals:[]};
+    };
+    const ask=async(client="device",opts={})=>{
+        await mirror.handle({op:"ask",nonce:randomUUID(),text:"Какой итог?",...opts},client,()=>true);
+        await mirror.advisor.pending;
+        return data.receipts;
+    };
+    assert.equal((await ask())[0].state,"running");
+    a.finish(r.id,"**Готово**\n| Листы | Остаток |\n|---|---|\n| А | 123 |");
+    const [result]=await ask();
+    assert.match(result.answer,/Готово\*\*\n\| Листы/);
+    assert.equal(result.state,"done");
+    assert.equal(result.name,"Печать");
+    assert.deepEqual(await ask("other-client"),[]);
+    assert.deepEqual(await ask("device",{knowledge:true}),[]);
+    await invoke("bind",{name:r.name,host:r.host,id:r.id,replace:r.key,revision:r.revision,description:"Новая область"});
+    assert.deepEqual(await ask(),[]);
+    assert.equal(calls.filter(([m])=>m==="turn/start").length,1);
+});
 test("approved topics and references only, latest dialog, stale proposal blocked on specialist change",async t=>{
     const {invoke,office,calls}=fixture(t);
     const p={name:"Мастер",aliases:"печать",id:randomUUID(),host:"local",topics:["repair"]};

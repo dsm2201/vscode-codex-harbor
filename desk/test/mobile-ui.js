@@ -233,6 +233,10 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk
   demo.dispose()
   const runner=require('../../lib/advisorRunner')
   runner.run=async ({prompt,choice})=>{
+    if(prompt.includes('Какой итог проверки?')){
+      assert.match(prompt,/Станция доступна/)
+      return {answer:'Уточнение получено',sources:[],proposals:[]}
+    }
     assert.ok(prompt.includes('Проверить сеть'))
     assert.equal(choice.model,'mobile-test')
     return {answer:'Ответ из тестовой базы',sources:['incident-demo--desk'],proposals:[{specialist:'s1',task:'Проверь только состояние сети'}]}
@@ -240,7 +244,12 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk
   const id='00000000-0000-4000-8000-000000000001'
   const original=bridge.call.bind(bridge)
   const target={...bridge.thread,id,name:'Test dispatch'}
+  let dispatch=0
   bridge.call=async(method,p)=>{
+    if(method==='turn/start'&&p.threadId===id){
+      await original(method,p)
+      return {turn:{id:++dispatch===1?'voice':'voice-next'}}
+    }
     if(method==='model/list')return {data:[{model:'mobile-test',supportedReasoningEfforts:[{reasoningEffort:'high'}]}]}
     if(method==='thread/list'&&p.searchTerm==='dispatch')return {data:[target]}
     if(method==='thread/resume'&&p.threadId===id)return {thread:target}
@@ -324,7 +333,9 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk
   await expect('чипсы')
   await shot(output+'-office-money',360,790)
   await checkWidth()
-  await require('./office-call-ui')({run,click,press,until,shot,output,pause,resize,count,expect})
+  const finish=()=>bridge.notify('turn/completed',{threadId:id,turn:{id:'voice-next',status:'completed',items:[
+    {...bot('result-next','**Станция доступна**\n\n| Канал | Статус |\n|---|---|\n| Канал А | Работает |'),phase:'final_answer'}]}})
+  await require('./office-call-ui')({run,click,press,until,shot,output,pause,resize,count,expect,finish})
   await run('(()=>{const mode=document.querySelector("[aria-label=\\"Режим звонка\\"]");mode.value="browser";mode.dispatchEvent(new Event("change"))})()')
   await press('Поручения')
   await run('window.confirm=()=>true;window.SpeechRecognition=class{start(){window.listener=this;this.onstart()}abort(){}};window.speechSynthesis.speak=u=>u.onend()')
@@ -332,7 +343,7 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk
   await expect('Звонок начат')
   await run('listener.onresult({results:[{isFinal:true,0:{transcript:"Завершить вызов"}}]});listener.onend()')
   await expect('Звонок окончен')
-  assert.equal(count(),1)
+  assert.equal(count(),2)
   await click('#dismiss')
   await pause(120)
   await click('#settings')
@@ -348,7 +359,7 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk
   await press('Завершить')
   await click('#dismiss')
   await pause(100)
-  assert.equal(count(),1)
+  assert.equal(count(),2)
   console.log('Dispatch, explicit confirmation, mobile job history, expense preview, voice hang-up and shortcut passed')
 }
 async function speechCheck({run,click,send,shot,output,ready,resize,until,local,other,pause}){

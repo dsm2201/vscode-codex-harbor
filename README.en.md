@@ -96,6 +96,8 @@ Direct calls use Codex voice. Say «Завершить звонок» as a stand
 
 On a trusted phone, open **Orchestrator → Dialogue → Call**. Version 5.1 defaults to **Codex Realtime**. It requires HTTPS, WebRTC and a current Codex install on the gateway. Audio goes to OpenAI. Voice and advisor responses use the gateway profile's limits. Hiding the page ends the call.
 
+In 5.1.1 confirming a proposal returns you to the call. Keep **Сообщить о результате** enabled to hear the specialist's result through Realtime. Dialogue shows the status and reply under the proposal. Follow-up questions on the same device can use up to three recent receipts from the last 16 responses in the same scope within a day. Use **Обсудить с Harbor** for a specific older answer. Closing the call stops automatic readouts.
+
 Choose a specialist and the knowledge setting before calling. The selection applies for the call. Questions routed to the Orchestrator and their answers stay in Dialogue. Tap **Проверить поручение** to review the chat and message. Dispatch requires confirmation on screen. **К чату** folds the call inside Harbor. **К звонку** restores it. Jobs shows the call markers.
 
 The wave responds to speech. Tap a dot or label in the square map to highlight connections and read the full name. Tap again to see captions. **Карта** remembers the call display preference in this browser. Knowledge search, the Knowledge tab and Obsidian have independent controls. Direct calls show the computer and chat. An exact match to one specialist lets the map highlight their topics using a local index. This display does not create an advisor question or invoke another model.

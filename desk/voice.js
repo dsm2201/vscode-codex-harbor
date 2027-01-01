@@ -68,7 +68,7 @@ class Voice {
       if(op==='stop'){this.end(old);return {stopped:true}}
       if(!old.live)fail(lost)
       try{
-        const r=old.office?old.session.pulse(p.map===true):await old.rpc('pulse')
+        const r=old.office?old.session.pulse(p.map===true,p.busy===true):await old.rpc('pulse')
         if(r?.ended&&old===this.current&&valid()){this.end(old);return {ended:true}}
         if(old!==this.current||!valid()||!r.live)fail(lost)
         this.expire(old,11500)

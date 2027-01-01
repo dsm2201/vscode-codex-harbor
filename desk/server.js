@@ -149,7 +149,13 @@ function serverFor(desk,dir=storage,mobile=null){
       const allowed=()=>valid()&&!workers.paused&&!workers.changing&&(['state','ask'].includes(p.op)||!abort.signal.aborted)
       workers.active++
       try{
+        const current=voice?.current
         const data=await getOffice().handle(p,device,allowed)
+        if(p.op==='submit'&&current?.office&&current.live&&current===voice.current&&
+           current.token===token&&current.device===device&&allowed()){
+          // A display or speech error cannot invalidate an acknowledged send.
+          try{current.session.submitted(data.id)}catch{}
+        }
         return allowed()?send(200,data):denied()
       }catch(e){
         return send(409,{error:e instanceof OfficeError?e.message:'Проверьте связь с выбранным ПК, его профиль и версию Harbor.'})

@@ -91,7 +91,9 @@
         }
         turn.append(header)
         if(row.answer){
-          turn.append(node('p',row.state==='failed'?'of-warning':'of-response',row.answer))
+          const reply=h.response(row.answer)
+          reply.classList.add(row.state==='failed'?'of-warning':'of-response')
+          turn.append(reply)
           if(row.selection)turn.append(node('small','',row.selection.reason+(row.offline?' · локальный снимок':'')))
           for(const d of row.refs||[])turn.append(button('↗ '+d.title,()=>openNote(d),'of-cite'))
           for(const tip of row.proposals||[]){
@@ -99,7 +101,13 @@
             const job=jobs.find(j=>j.id===tip.id)
             const proposal=node('section','of-card of-proposal')
             proposal.append(node('strong','',tip.name+(specialist?' · '+hostName(specialist.host):'')),node('p','',tip.task))
-            if(job)proposal.append(button(job.answer?'Посмотреть ответ':'К поручению',()=>show('jobs')))
+            if(job){
+              const status=job.state==='done'?'Ответ получен':h.states[job.state]
+              proposal.append(node('strong','of-result',status))
+              if(job.answer)proposal.append(h.response(job.answer))
+              else if(job.activity)proposal.append(node('small','',job.activity))
+              proposal.append(button('К поручению',()=>show('jobs')))
+            }
             else if(specialist&&Date.now()-row.at<=86400000)proposal.append(button('Проверить поручение',()=>preview(tip)))
             else proposal.append(node('small','','Предложение устарело'))
             turn.append(proposal)

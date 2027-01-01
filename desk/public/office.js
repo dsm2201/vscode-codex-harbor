@@ -7,7 +7,7 @@
   const time=at=>new Date(at).toLocaleString('ru-RU',{hour12:false})
   const states={sending:'Отправляю',queued:'В очереди',running:'В работе',question:'Нужно решение',done:'Готово',unknown:'Проверь чат',failed:'Ошибка'}
   const pending=j=>['sending','queued','running','question'].includes(j.state)
-  function start(root,{rpc,target,phone=false,startCall=false,voice}){
+  function start(root,{rpc,target,phone=false,startCall=false,voice,formatted}){
     current?.close()
     let alive=true,model={roles:[],jobs:[],hosts:[]},draft,follow,revision='',page='jobs',previous,sequence=0
     let refreshTask,busy=false,choices
@@ -85,7 +85,12 @@
       }
     }
     const active=id=>alive&&page===id
-    const helpers={active,get:()=>model,alive:()=>alive,view,rpc,node,box,button,field,label,options,phone,notice,talk,show,line,role,hostName}
+    function response(text){
+      const el=formatted?formatted(text):node('p','',text)
+      el.classList.add('of-answer')
+      return el
+    }
+    const helpers={active,get:()=>model,alive:()=>alive,view,rpc,node,box,button,field,label,options,phone,notice,talk,show,line,role,hostName,response,states}
     const knowledge=window.harborKnowledge.create(helpers)
     const dialogue=window.harborDialogue.create({...helpers,
       openNote:d=>show('knowledge',{text:d.title,id:d.id}),
@@ -112,6 +117,14 @@
     const conversation={
       send:voice,toast:notice,
       openChat:()=>show('chat'),
+      openResult:id=>{
+        show('jobs')
+        const reveal=()=>{
+          if(active('jobs'))Array.from(view.children).find(el=>el.dataset.job===id)?.scrollIntoView({block:'nearest'})
+        }
+        reveal()
+        void refresh().then(reveal).catch(()=>{})
+      },
       mount:bar=>{
         mode.disabled=true
         mic.textContent='К звонку'
@@ -187,11 +200,12 @@
           continue
         }
         const item=node('article','of-card'),badge=node('span','of-tag',states[job.state]||job.state)
+        item.dataset.job=job.id
         badge.dataset.state=job.state
         const title=box(node('strong','',job.name),badge)
         item.append(title,node('small','',(job.host?hostName(job.host)+' · ':'')+time(job.at)),node('p','of-user',job.text))
         if(job.selection)item.append(node('small','',job.selection.model+' · '+job.selection.effort+' · '+job.selection.reason))
-        if(job.answer||job.activity)item.append(node('p','of-answer',job.answer||job.activity))
+        if(job.answer||job.activity)item.append(response(job.answer||job.activity))
         if(job.expense)item.append(button('К расходам',()=>show('money')))
         const specialist=model.roles.find(r=>r.id===job.threadId&&r.host===job.host)
         if(specialist){
@@ -376,7 +390,10 @@
         if(alive){
           notice(pending(job)?'':report)
           if(job.state==='failed'&&!line.value)line.value=text
-          if(pending(job))submitted.add(job.id)
+          if(pending(job)){
+            submitted.add(job.id)
+            if(value.proposal&&calls&&calls.owns(conversation)&&active('jobs'))await calls.officeCall(conversation)
+          }
           talk?.say(job.answer||report)
         }
       }catch(e){notice(e.message);talk?.say('Нет подтверждения. Проверь журнал перед повтором.')}

@@ -1,16 +1,17 @@
 'use strict'
 // Use the real phone/session/router/Advisor with an in-process app-server fixture.
 const assert=require('node:assert/strict')
-module.exports=async({run,click,press,until,shot,output,pause,resize,count,expect})=>{
+module.exports=async({run,click,press,until,shot,output,pause,resize,count,expect,finish})=>{
   const {OfficeVoice}=require('../../lib/officeVoice')
   const original=OfficeVoice.prototype.start
   let emit,starts=0,stops=0,speech=0
+  const heard=[]
   OfficeVoice.prototype.start=function(p){
     assert.equal(p.knowledge,true)
     this.create=({receive,dir})=>{
       const threadId='demo-realtime'
       emit=(method,payload)=>receive({method:'thread/realtime/'+method,params:{threadId,...payload}})
-      return {send(){},stop:()=>stops++,async call(method){
+      return {send(){},stop:()=>stops++,async call(method,params){
         if(method==='initialize')return {}
         if(method==='account/read')return {account:{type:'chatgpt'}}
         if(method==='config/read')return {config:{}}
@@ -21,7 +22,7 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
           emit('sdp',{sdp:'office-answer'});emit('started',{version:'v3'})
           return {}
         }
-        if(method==='thread/realtime/appendSpeech'){speech++;return {}}
+        if(method==='thread/realtime/appendSpeech'){speech++;heard.push(params.text);return {}}
         throw Error(method)
       }}
     }
@@ -60,12 +61,34 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     await click('#call-action')
     await expect('Отправить · Сеть')
     assert.equal(count(),1)
-    await press('Отмена')
-    await press('К звонку')
+    await press('Отправить')
+    assert.ok(await until('document.querySelector("#call-status").textContent==="Жду специалиста"',5500))
+    assert.equal(count(),2)
     assert.ok(await run('testTrack.enabled&&document.querySelector("#call").open'))
+    await click('#call-fold')
+    finish()
+    await expect('Станция доступна')
+    assert.ok(await until('!!document.querySelector(".of-answer table td")'))
+    await press('Диалог')
+    assert.ok(await until('!!document.querySelector(".of-proposal table td")'))
+    assert.ok(await until('document.querySelector("#call-answer").textContent.includes("Станция доступна")',5000))
+    assert.equal(speech,2)
+    assert.match(heard[1],/Станция доступна/)
+    assert.doesNotMatch(heard[1],/[|*]/)
+    await shot(output+'-office-report',390,844)
+    await press('К звонку')
+    // The test peer accepts speech but sends no audio. The result remains reachable.
+    assert.ok(await until('!document.querySelector("#call-action").hidden&&document.querySelector("#call-action").textContent==="К ответу"',10500))
+    await click('#call-action')
+    await expect('Станция доступна')
+    await press('К звонку')
+    assert.equal(speech,2)
+    emit('itemAdded',{item:{type:'handoff_request',handoff_id:'follow',item_id:'follow-up',input_transcript:'Какой итог проверки?'}})
+    await pause(600)
+    assert.deepEqual(heard.slice(2),['Уточнение получено'])
     emit('transcript/done',{role:'user',text:'Харабор, заверши звонок'})
     assert.ok(await until('testTrack.stopped&&testPeer.closed&&!harborCall.active&&!harborOffice.active',4500))
-    assert.equal(starts,1);assert.equal(stops,1);assert.equal(count(),1)
+    assert.equal(starts,1);assert.equal(stops,1);assert.equal(count(),2)
     assert.ok(await run('!document.querySelector("#call-points").children.length'))
     console.log('Office WebRTC, live search, graph toggle, fold, explicit proposal, no resend, hang up passed')
   }finally{
