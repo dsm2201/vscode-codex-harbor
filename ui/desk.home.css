@@ -49,3 +49,19 @@ time{grid-area:1/2;justify-self:end}
 .message b{display:block;color:var(--vscode-textLink-foreground);margin-bottom:6px}
 .message div{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 @media(max-width:390px){body{padding:0 8px 16px}.top{gap:0}.row{padding:8px 6px;gap:2px 6px}h1{font-size:1.3em}button{padding:4px 6px}}
+
+#memory {padding:18px;border:1px solid var(--line);border-radius:10px;width:min(760px,96vw);max-height:92vh;color:inherit;background:var(--vscode-editor-background);overflow-wrap:anywhere}
+#memory::backdrop {background:#0007}
+#memory .top {justify-content:space-between}
+#searchMemory {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));gap:8px}
+#searchMemory :is(input:not([type=checkbox]),select) {border:1px solid var(--line);border-radius:5px;padding:7px;min-width:0;background:var(--vscode-input-background);color:var(--vscode-input-foreground);font:inherit}
+#searchMemory #phrase {grid-column:1/-1}
+#searchMemory label {gap:6px;flex-wrap:wrap}
+#searchMemory input[type=checkbox] {width:auto;flex:none}
+#memory :is(#searchNow,#scanMore) {background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
+#memoryStatus,#timeline,#memory small {color:var(--muted)}
+#memory .result {align-items:stretch;flex-direction:column;text-align:left;width:100%;padding:12px 8px;border-top:1px solid var(--line);white-space:normal}
+#memory .result small {font-size:.92em}
+#memory article {padding:12px 0;white-space:pre-wrap;line-height:1.55;border-bottom:1px solid var(--line)}
+#memory article strong {color:var(--vscode-textLink-foreground)}
+@media(max-width:470px){header .top {flex-wrap:wrap} #machine {display:none}}

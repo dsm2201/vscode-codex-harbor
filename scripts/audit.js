@@ -29,7 +29,7 @@ for(const file of ["readme.md","changelog.md","THIRD_PARTY.md","assets/harbor.pn
     "skills/lib/feed.js","skills/lib/recommend.js","skills/lib/subscriptions.js",
     "skills/lib/control.js","skills/lib/devSync.js","skills/lib/compare.js","skills/lib/mesh.js","skills/lib/store.js","skills/ui/style.css","skills/ui/index.html",
     "lib/moveHost.js","lib/moveHistory.js","lib/moveFiles.js","lib/moveCoordinator.js","lib/remoteWorkspace.js","lib/taskBoard.js","ui/tasks.js","ui/tasks.css","ui/tasks.html",
-    "lib/deskHome.js","lib/compaction.js","lib/threadHistory.js","lib/versionReader.js","lib/sessionUsage.js","ui/desk.home.js","ui/desk.home.css","ui/desk.home.html","assets/WindowDock.exe",
+    "lib/deskHome.js","lib/archiveMemory.js","lib/compaction.js","lib/threadHistory.js","lib/versionReader.js","lib/sessionUsage.js","ui/desk.home.js","ui/desk.home.css","ui/desk.home.html","assets/WindowDock.exe",
     "scripts/Start-WindowDock.ps1","scripts/Install-WindowDock.ps1","scripts/Fit-Desk.ps1","scripts/RecoveryTask.ps1","assets/SnapshotHost.exe",
     "profiles/LICENSE","assets/qrcode.LICENSE","skills/extension.js","skills/ui/panel.js","profiles/dist/extension.js","profiles/bin/codex-account-profiles","profiles/bin/windows-x64/codex-account-profiles.exe"]){
     assert.ok(files.includes("extension/"+file),"Missing "+file);

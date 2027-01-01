@@ -57,7 +57,8 @@
     const labels={
         active:["Активные чаты","Active chats"],archive:["Архивы","Archives"],codex:["Другие данные Codex","Other Codex data"],
         extensions:["Расширения VS Code","VS Code extensions"],packages:["Установочные пакеты","Installers"],
-        web:["Данные веб-приложений","Web app data"],editor:["Остальное в VS Code","Other VS Code data"]
+        staging:["Подготовка плагинов Codex · только замер","Codex plugin staging · monitor only"],
+        web:["Данные веб-приложений · только замер","Web app data · monitor only"],editor:["Остальное в VS Code","Other VS Code data"]
     };
     function breakdown(v){
         const rows=group("div","diskList");
@@ -160,8 +161,8 @@
                 tr("Проекты, базы, профили, навыки, установленные расширения, браузерные сеансы и системные файлы исключены из очистки и переноса.",
                     "Projects, databases, profiles, skills, installed extensions, browser sessions and system files are excluded from cleanup and moves.")),
                 operation(tr("Разрешённые действия","Allowed actions"),
-                    tr("Harbor может очищать только проверенные загрузки расширений старше 30 дней. Перенос истории и перенос пакетов выполняются отдельно с копией, сверкой SHA-256 и возвратом.",
-                        "Only verified extension downloads over 30 days old qualify for cleanup. History and installer moves have separate backups, SHA-256 checks and rollback.")),
+                    tr("Harbor может очищать только проверенные загрузки расширений старше 7 дней. Перенос истории и перенос пакетов выполняются отдельно с копией, сверкой SHA-256 и возвратом.",
+                        "Only verified extension downloads over 7 days old qualify for cleanup. History and installer moves have separate backups, SHA-256 checks and rollback.")),
                 note(tr("В истории замеров остаются даты, размеры и обезличенные ключи папок. Ссылки на другие каталоги пропускаются.",
                     "Sample history stores dates, sizes and opaque folder keys. Directory links are skipped.")));
         }else{
@@ -239,7 +240,7 @@
         if(v.packageReason||v.lastClean?.failed)area.append(el("p","storageNote issue",v.packageReason||
             tr("Предыдущая очистка пакетов не завершилась. Проверьте доступ.","The last installer cleanup did not complete. Check access.")));
         area.append(operation(tr("Очистка пакетов","Installer cleanup"),
-            tr("Только скачанные пакеты расширений старше 30 дней. Доступно ","Downloaded extension installers older than 30 days only. Available ")+bytes(v.cleanable)+
+            tr("Только скачанные пакеты расширений старше 7 дней. Доступно ","Downloaded extension installers older than 7 days only. Available ")+bytes(v.cleanable)+
             (v.lastClean?.count?tr(". Удалено в прошлый раз ",". Last cleanup ")+bytes(v.lastClean.bytes):""),
             v.cleanable&&btn("clean",tr("Очистить","Clean")),btn("auto",v.auto?tr("Автоочистка включена","Auto cleanup on"):tr("Включить автоочистку","Enable auto cleanup"),v.auto?"storageMain":"")));
         const mounted=v.phase==="mounted";
@@ -253,7 +254,11 @@
             w.clients&&tr("подключений Harbor по сети · ","remote Harbor connections · ")+w.clients].filter(Boolean).join(", ");
         const state=w?.count?tr("Переносу мешают ","Still active on this PC · ")+(pending||tr("фоновые службы Harbor","background services"))+
             tr(". После закрытия нажмите «Обновить». ",". After closing them, select Refresh. "):"";
-        const history=operation(tr("История на ","History on ")+v.source,state+status+desc,
+        const viewing=w?.clients>0&&!w.editor&&!w.tray;
+        const remoteHint=viewing&&mounted&&!v.released&&!h.local?tr(
+            "Сетевые подключения используют общую рабочую историю. Для удаления проверенного дубликата их можно оставить. Для возврата нужно отключиться.",
+            "Remote connections use the live history. They can stay open when removing the verified duplicate. Disconnect before rollback."):"";
+        const history=operation(tr("История на ","History on ")+v.source,remoteHint?status+pending+". "+remoteHint:state+status+desc,
             !h.local&&!v.phase&&target&&!v.unavailable&&btn("move",tr("Перенести на ","Move to ")+target),
             !h.local&&mounted&&!v.released&&!v.unavailable&&btn("finalize",tr("Освободить место","Release space")),
             !h.local&&v.phase&&btn("rollback",tr("Вернуть на ","Return to ")+v.system));

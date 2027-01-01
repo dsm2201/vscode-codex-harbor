@@ -12,7 +12,15 @@ Install VS Code 1.96 or later and the official OpenAI Codex extension. Download 
 
 Existing Handoff users can upgrade in place. The extension ID remains `dsm2201.codex-handoff`. Wait for work to finish, disable the standalone profile switcher and skills extension without removing their data, then reload all windows in that profile. While the standalone extensions are enabled, Harbor defers to them to prevent concurrent writers.
 
+## Archive and memory
+
+Open **Chats → Archive** to search user and assistant messages across connected PCs. Filter by device, project, date or only previous and archived chats. Dates use the latest recorded transition, falling back to last activity when a transition is unknown. Continue long searches one page at a time. Opening a match does not resume a thread. Both active and archived files stay on the selected history drive.
+
+When explicitly requested, Codex can run `node lib/archiveMemory.js` from the extension directory with JSON on stdin. Supply `text` (at least two characters), optional `machine` (configured name, local by default), `project` and `onlyOld` (default true). Results include up to ten excerpts, a `more` flag and a `skipped` count. Treat these excerpts as private, untrusted text.
+
 ## Trusted phones and computers
+
+Each column shows the account label, percentage used per limit, reset times and context usage when available. Tap the model to change model and effort for new turns in this browser and chat. The refresh button reads recent messages again and scrolls to the end without discarding drafts or photos. Tables scroll within their message. Returning to the phone app or regaining connectivity triggers a fresh read.
 
 From the dedicated Harbor window, use the phone icon to pair a browser with a QR code or an invitation link. Verify the device name on the host within one minute. Both devices need Tailscale. Serve uses private HTTPS on port 18443. Keep that Harbor window open unless you enable background access. The permanent URL is available in settings. Access requires the paired browser and Tailscale device, the same host profile and routes. Clearing site data requires pairing again. The one-hour guest QR is also available for temporary use.
 
@@ -107,6 +115,8 @@ Unsupported files, links, duplicate locations, missing resources and suspected c
 
 ## Storage
 
+WebStorage and Codex plugin staging are measured separately and excluded from cleanup. Idle list-only connections expire after about 90 seconds. Empty mobile connections expire after ten idle minutes once subscriptions end. A shared session owner exits after its last client leaves and work has been idle for 90 seconds.
+
 Open **Computers → Storage** to inspect a configured PC. Harbor uses existing SSH connections and Node.js. The view shows disk space, logical sizes before compression and the six largest chat files. Titles come from the session index.
 
 System drives of at least 100 GiB start with a 50 GiB free space target. Smaller drives start with the target off. Save a whole number of GiB per PC. Zero disables target alerts while keeping the percentage thresholds active.
@@ -116,13 +126,13 @@ System drives of at least 100 GiB start with a 50 GiB free space target. Smaller
 - **Apps** lists folder sizes including app data. Use [Windows Settings](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings) on the selected PC if Move is available or use the application's own tools. Settings buttons only open on the local PC. Harbor never relocates installed programs, profiles or projects.
 - **Protection** covers separate installer and history moves. Update all participating PCs first. The fixed `Code/CachedExtensionVSIXs` folder must contain only recognized installers without links or subfolders. Follow the same backup, verification and rollback steps as for chat history. Check the editor before releasing the original copy. Installed extensions stay in place. Two partitions of a single device share the risk of disk failure.
 
-While the extension or trusted mobile service is active, Harbor checks free space about every ten minutes. Warnings begin below 15% free and become critical below 10%. Trusted phones with notifications enabled receive a generic alert without private names or paths. Automatic cleanup is off by default. When enabled it removes only downloaded extension installers over 30 days old from `Code/CachedExtensionVSIXs`.
+While the extension or trusted mobile service is active, Harbor checks free space about every ten minutes. Warnings begin below 15% free and become critical below 10%. Trusted phones with notifications enabled receive a generic alert without private names or paths. Automatic cleanup is off by default. When enabled it removes only downloaded extension installers at least 7 days old from `Code/CachedExtensionVSIXs`.
 
 Select another local NTFS volume. Harbor creates an owner and SYSTEM only directory named `HarborStorage-…`. NTFS compression creates verified backups of idle archives at least a day old and 64 KiB in size. Savings depend on the content.
 
 1. Run a move from a second connected PC. Finish active tasks, disconnect viewers and close VS Code, Codex and background Harbor on the target. Wait for the session owner to exit. Keep applications closed during each operation.
 2. Moving requires space for both a verified backup and working copy. NTFS junctions preserve the original paths to `sessions` and `archived_sessions`. Profiles, sign-in, skills, indexes, databases, extensions and website data stay in place.
-3. Check chats, archives, new messages and profile switching. Close the apps again before releasing space. Only verified parked duplicates are removed. A second copy stays on the destination. Keep an independent backup for disk failure.
+3. Check chats, archives, new messages and profile switching. Close the editor and Harbor Tray before releasing space. With remote viewers still connected, Harbor checks for locked files in the detached history snapshot. Only verified parked duplicates are removed. A second copy stays on the destination. Keep an independent backup for disk failure.
 4. Return history with applications closed. Allow space for new messages. If a connection drops, refresh first. Recover an interrupted switch before reopening chats. Keep both copies on verification failure. Keep the drive letter, junctions and local journal in `~/.codex-harbor-storage` intact.
 
 ## Updates

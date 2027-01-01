@@ -2,7 +2,7 @@
 const {randomUUID}=require('node:crypto')
 const {EventEmitter}=require('node:events')
 const {Bridge}=require('./connections')
-const {sameFolder}=require('../lib/deskActivity')
+const {sameFolder,usagePercent}=require('../lib/deskActivity')
 const {metadata,messages,squash,question,decision,displayItem,trim,rpcError}=require('./protocol')
 
 const access={sandbox:'workspace-write',approvalPolicy:'on-request'}
@@ -89,6 +89,7 @@ class Chat {
     this.pending.clear()
     this.lastRead=0
     this.signature=null
+    this.contextPercent=undefined
     clearTimeout(this.releaseTimer)
     this.signal()
   }
@@ -99,7 +100,7 @@ class Chat {
     for(const entry of this.stored)items.set(entry.key,entry)
     for(const entry of this.stream)items.set(entry.key,entry)
     const visible=squash(items.values())
-    return {rev:this.rev,meta:this.meta,online:this.bridge.connected,owned:this.owned,turnId:this.turnId,
+    return {rev:this.rev,meta:this.meta,contextPercent:this.contextPercent,online:this.bridge.connected,owned:this.owned,turnId:this.turnId,
       warning:this.warning,queued:this.queued,activity:this.activity||'',older:this.older||null,
       messages:visible.slice(-240),lastReply:this.lastReply,pending:Array.from(this.pending.values(),p=>p.meta),
       seenAt:this.lastRead,changedAt:this.changedAt,observed:this.observed||false}
@@ -128,19 +129,27 @@ class Chat {
     const turns=page.data||[]
     return {messages:turns.slice().reverse().flatMap(t=>messages(t)),older:page.nextCursor||null,latest:turns[0]}
   }
-  async refresh(force=false){
-    if(this.loading)return this.loading
-    if(this.turnId||this.sending||this.pending.size||this.owned)return
+  async refresh(force=false,hard=false){
+    if(this.loading){
+      if(!hard||this.loadingHard)return this.loading
+      await this.loading.catch(()=>{})
+      return this.refresh(true,true)
+    }
+    if(this.sending||(!hard&&(this.turnId||this.owned||this.pending.size)))return
     const age=Date.now()-this.lastRead
-    if(age<(force?1000:this.observed?3900:8200))return
-    const stamp=this.epoch
+    if(!hard&&age<(force?1000:this.observed?3900:8200))return
+    const stamp=this.epoch,rev=this.rev
+    const stale=()=>this.epoch!==stamp||this.rev!==rev||this.sending||(!hard&&this.owned)
+    this.loadingHard=hard
     this.loading=(async()=>{
       // Some rollouts still inline megabytes of images even with deferImages.
       // Poll only the latest turn header on an idle thread.
       let sameHead=false
-      if(this.signature&&this.head){
+      // A completed head may keep its id and timestamp while its text is
+      // replaced. Even an idle viewer periodically re-reads the actual page.
+      if(!hard&&this.signature&&this.head&&Date.now()-this.pageRead<60000){
         const probe=await this.bridge.call('thread/turns/list',{threadId:this.id,itemsView:'notLoaded',limit:1,sortDirection:'desc'})
-        if(this.epoch!==stamp||this.owned)return
+        if(stale())return
         const now=probe.data?.[0]
         sameHead=!!now&&now.id===this.head.id&&now.status===this.head.status&&now.completedAt===this.head.completedAt
         if(sameHead&&(!this.observed||Date.now()<this.nextFull)){
@@ -164,19 +173,26 @@ class Chat {
           this.nextFull=Date.now()+(bytes>4000000?30000:bytes>750000?12000:3400)
         }
       }
-      if(this.epoch!==stamp||this.owned)return
+      if(stale())return
       this.lastRead=Date.now()
+      if(!sameHead)this.pageRead=this.lastRead
       this.head=latest?{id:latest.id,status:latest.status,completedAt:latest.completedAt}:null
       const signature=JSON.stringify([history,latest?.status,page.older])
       const changed=signature!==this.signature
       if(changed){
         if(this.signature)this.changedAt=this.lastRead
         this.signature=signature
-        this.observed=!!unfinished
+        this.observed=!!unfinished&&!this.turnId
         this.stored=history
-        this.stream=[]
+        // A live stream may be ahead of the persisted page. Never drop its
+        // newer fragments or let a stale fragment hide a longer server item.
+        this.stream=this.turnId?this.stream.filter(m=>{
+          if(!m.key.startsWith(this.turnId+'/'))return false
+          const saved=history.find(x=>x.key===m.key)
+          return !saved||!saved.text.startsWith(m.text)
+        }):[]
         this.older=page.older
-        this.activity=latest?.status==='failed'?'Последний запрос завершился с ошибкой.':''
+        if(!this.turnId)this.activity=latest?.status==='failed'?'Последний запрос завершился с ошибкой.':''
         this.signal()
       }
       if(this.queued>0||force)await this.readQueue().catch(()=>{})
@@ -238,6 +254,16 @@ class Chat {
     }).finally(()=>{this.releasing=null})
     return this.releasing
   }
+  async column(){
+    const b=this.bridge,g=b.generation
+    const data=this.host.spec.durable
+      ?await b.call('handoff/column',{threadId:this.id},30000)
+      :{profile:await require('../lib/deskStatus').status((method,args)=>b.call(method,args))}
+    if(g!==b.generation||!b.connected)bad('Соединение изменилось.')
+    const {label,plan,models,windows,at}=data.profile
+    return {label,plan,models,windows,at,next:data.next,model:data.model||this.meta.model,effort:data.effort,
+      contextPercent:this.contextPercent??data.contextPercent}
+  }
   async input(p){
     if(this.sending)bad('Предыдущая отправка ещё не подтверждена.')
     const input=userInput(p)
@@ -274,6 +300,15 @@ class Chat {
         return {accepted:true,turnId:result.turnId}
       }else{
         if(this.turnId||p.expectedTurnId)bad('Codex уже работает. Используйте уточнение или очередь.')
+        if(p.choice!=null){
+          const {model,effort}=p.choice
+          const info=await this.column()
+          ensure()
+          const option=info.models.find(m=>m.model===model)
+          if(!option||!option.efforts.includes(effort))bad('Модель или усилие недоступны. Обновите список.')
+          params.model=model
+          params.effort=effort
+        }
         await this.attach()
         ensure()
         if(this.turnId||this.pending.size)bad('Задача уже выполняется. Обновите чат.')
@@ -329,7 +364,16 @@ class Chat {
       this.signal()
       return true
     }
-    if(method==='thread/closed'||method==='thread/archived'){
+    if(method==='thread/tokenUsage/updated'){
+      const percent=usagePercent(p.tokenUsage)
+      if(percent!==undefined&&(!this.turnId||!p.turnId||this.turnId===p.turnId)){
+        this.contextPercent=percent
+        this.signal()
+      }
+    }else if(method==='thread/compacted'){
+      this.contextPercent=undefined
+      this.signal()
+    }else if(method==='thread/closed'||method==='thread/archived'){
       this.owned=false
       this.subscribed=undefined
       this.turnId=null
@@ -418,6 +462,7 @@ class Host {
     this.bridge=bridge
     this.known=new Map()
     this.chats=new Map()
+    this.touched=Date.now()
     bridge.on('disconnect',()=>{for(const t of this.chats.values())t.disconnect()})
     bridge.on('message',m=>{
       const id=m.params?.threadId||m.params?.thread?.id
@@ -480,6 +525,7 @@ class Desk {
     }
     const host=this.hosts.get(p.host)
     if(!host)bad('Неизвестный компьютер.')
+    host.touched=Date.now()
     if(p.action==='checkChat'){
       const chat=await host.chat(p.threadId)
       const t=verify((await host.bridge.call('thread/read',{threadId:chat.id,includeTurns:false})).thread,chat.id)
@@ -504,15 +550,39 @@ class Desk {
       return {tabs:tabs.map(label),events:events.map(label),unsaved}
     }
     if(p.action==='list')return host.list(p)
+    if(p.action==='column'){
+      const chat=host.chats.get(p.threadId)
+      if(!chat||!host.bridge.connected)bad('Откройте чат.')
+      return chat.column()
+    }
     if(p.action==='watch'){
       const chat=await host.chat(p.threadId)
       if(chat.releasing)await chat.releasing
-      await chat.refresh(!p.rev)
+      const hard=p.force===true
+      const verifyTurn=host.spec.durable&&chat.turnId&&Date.now()-(chat.checkedTurn||0)>20000
+      if(host.spec.durable&&(hard||verifyTurn)&&chat.subscribed===host.bridge.generation){
+        const generation=host.bridge.generation,current=chat.turnId
+        const info=await host.bridge.call('handoff/attach',{threadId:chat.id})
+        if(generation!==host.bridge.generation||info?.protocol!==1)bad('Обновите подключение Desk.')
+        chat.checkedTurn=Date.now()
+        if(current&&current===chat.turnId&&info.finished===current&&!info.active&&!chat.pending.size){
+          chat.turnId=null
+          chat.answer=null
+          chat.owned=false
+          chat.signature=null
+          chat.lastRead=0
+          chat.activity=''
+          chat.signal()
+        }else if(info.active&&!chat.turnId)chat.begin(info.active)
+      }
+      const checkPage=verifyTurn&&Date.now()-(chat.pageRead||0)>=60000
+      await chat.refresh(!p.rev,hard||!!checkPage)
       if(host.spec.durable&&chat.subscribed!==host.bridge.generation){
         const generation=host.bridge.generation
         const r=await host.bridge.call('handoff/attach',{threadId:chat.id})
         if(generation!==host.bridge.generation||r?.protocol!==1)bad('Обновите подключение Desk.')
         chat.subscribed=generation
+        chat.checkedTurn=Date.now()
         if(r.active)chat.begin(r.active)
       }
       return chat.wait(p.rev,signal,p.compact===true)
@@ -550,10 +620,19 @@ class Desk {
   }
   sweep(){
     for(const [key,r] of this.requests)if(Date.now()-r.time>3600000)this.requests.delete(key)
-    for(const h of this.hosts.values())for(const [id,t] of h.chats){
-      if(t.voice||t.sending||t.turnId||t.pending.size||Date.now()-t.touched<600000)continue
-      if(t.owned||t.subscribed!=null)t.release().catch(()=>{})
-      else h.chats.delete(id)
+    for(const h of this.hosts.values()){
+      for(const [id,t] of h.chats){
+        if(t.voice||t.sending||t.turnId||t.queued||t.pending.size||Date.now()-t.touched<600000)continue
+        if(t.owned||t.subscribed!=null)t.release().catch(()=>{})
+        else h.chats.delete(id)
+      }
+      // A server left on for future phone visits should not keep empty
+      // desktop proxies open on every computer. A later watch reconnects.
+      const b=h.bridge
+      if(h.spec.durable&&!h.chats.size&&b.connected&&!b.pending?.size&&Date.now()-h.touched>=600000){
+        b.disconnect()
+        b.retryAt=0
+      }
     }
   }
 }

@@ -72,7 +72,9 @@ test("one scan per day, stale plan rejected, only approved old installer package
     fs.linkSync(path.join(f.packages,installers[1]),path.join(f.web,"linked"));
     fs.writeFileSync(path.join(f.web,installers[0]),bytes);
     const stale=f.scan();assert.equal(stale.cleanable,0);
-    f.env.now+=31*day;
+    f.env.now+=6*day;
+    assert.equal(f.scan().cleanable,0);
+    f.env.now+=2*day;
     assert.equal(f.run("clean",{ticket:stale.tickets.clean}).error,"changed");
     assert.equal(f.run("monitor").disks.length,1);assert.equal(f.scan().cleanable,bytes.length);
     assert.equal(f.act("auto","settings",{on:true}).auto,true);
@@ -125,6 +127,34 @@ test("NTFS history switch and rollback retain appended turns and support archive
     assert.equal(fs.lstatSync(f.active).isSymbolicLink(),false);
     assert.equal(fs.readFileSync(f.log,"utf8"),"active\nnext\n");
     assert.ok(fs.existsSync(f.file)&&fs.existsSync(remote));
+});
+test("remote viewers never permit switching or touching live data, only a verified and unlocked detached original",{skip:!windows},t=>{
+    const f=fixture(t,true);
+    assert.equal(f.act("move","move").phase,"mounted");
+    const dir=path.dirname(path.dirname(fs.realpathSync.native(f.active)));
+    const parked=path.join(f.base,fs.readdirSync(f.base).find(n=>n.startsWith(".harbor-original-")));
+    const old=path.join(parked,"sessions",path.basename(f.log));
+    const saved=path.join(dir,"backup","sessions",path.basename(f.log));
+    fs.appendFileSync(f.log,"new message\n");
+    f.platform.idle=()=>false;
+    const w={count:8,clients:3,editor:true,tray:false};
+    f.platform.writers=()=>w;
+    assert.equal(f.act("finalize").error,"busy");
+    w.editor=false;
+    assert.equal(f.act("rollback").error,"busy");
+    const allocation=f.platform.allocation;
+    f.platform.allocation=files=>files.map(()=>({unsafe:true}));
+    assert.equal(f.act("finalize").error,"busy");
+    assert.ok(fs.existsSync(old));
+    f.platform.allocation=allocation;
+    fs.writeFileSync(path.join(parked,"unexpected"),"keep");
+    assert.equal(f.act("finalize").error,"changed");
+    fs.unlinkSync(path.join(parked,"unexpected"));
+    assert.equal(f.act("finalize").released,true);
+    assert.ok(!fs.existsSync(parked));
+    assert.equal(fs.readFileSync(f.log,"utf8"),"active\nnew message\n");
+    assert.equal(fs.readFileSync(saved,"utf8"),"active\n");
+    assert.equal(f.act("finalize").error,"state");
 });
 test("a new message after an interrupted switch cannot be hidden by recovery",{skip:!windows},t=>{
     const f=fixture(t);
@@ -267,6 +297,17 @@ test("reserve is per PC, goal-only alert precedes percent warnings and accepts z
     assert.equal(f.act("goal","settings",{gib:0}).goal,0);
     assert.deepEqual(alerts([f.run("monitor")]),[]);
     assert.equal(f.scan().goal,0);
+});
+test("plugin staging and WebStorage stay separate from removable installers and totals are not duplicated",t=>{
+    const f=fixture(t),before=f.scan();
+    const staged=seed(f.base,"plugins/.remote-plugin-install-staging/one/package.bin");
+    const web=seed(f.env.roaming,"Code/WebStorage/cache/live.bin");
+    const v=f.scan();
+    assert.equal(v.groups.staging,4096);assert.equal(v.groups.web,4096);
+    assert.equal(v.groups.codex,before.groups.codex);assert.equal(v.total,before.total+8192);
+    f.act("auto","settings",{on:true});f.env.now+=9*day;f.run("monitor");
+    assert.ok(fs.existsSync(staged)&&fs.existsSync(web));
+    assert.deepEqual(f.scan().changes.staging,[null,null,null]);
 });
 test("daily metadata samples measure app folders, separate actual caches and never persist names",t=>{
     const f=fixture(t),local=f.env.local=path.join(f.home,"local");

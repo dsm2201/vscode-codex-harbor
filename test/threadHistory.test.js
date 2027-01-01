@@ -197,3 +197,17 @@ test("live counts overlap an imported history without double counting or inherit
     update(3,13);assert.equal(row.compaction.count,7);assert.equal(row.compaction.history[0].after,13);
     assert.equal(row.transfer,undefined);
 });
+
+test("restoring a chat preserves transition dates, deduplicates archive events and follows only proven continuations",t=>{
+    const dir=temp(t),a=id(),b=id();
+    const {timeline,note,successor}=require("../lib/threadHistory");
+    state(dir,a,{next:b});state(dir,b,{previous:a});
+    activateVersion(dir,b,{source:a,at:400});
+    assert.equal(successor(dir,a),b);
+    note(dir,a,"archive",500);note(dir,a,"archive",510);
+    note(dir,a,"restore",600);activateVersion(dir,a,{at:700});
+    assert.equal(successor(dir,a),undefined);
+    assert.equal(successor(dir,b),a);
+    assert.deepEqual(timeline(dir,[{id:a}])[a].map(x=>x.at),[400,500,600,700]);
+    assert.deepEqual(Object.keys(timeline(dir,[{id:"../"}])),[]);
+});

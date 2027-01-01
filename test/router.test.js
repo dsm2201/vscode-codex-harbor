@@ -25,6 +25,10 @@ function harness(t,auto=false){
         'const start=label=>Object.assign(spawn(process.execPath,[require("node:path").join(__dirname,"fake.js"),label],{windowsHide:true}),{durable:label==="Рабочий"});',
         'exports.localProcess=()=>Object.assign(start("local"),{recoverPage:async({params,current})=>current()?{label:"recovered",params}:null});exports.remoteProcess=p=>start(p.name);'
     ].join("\n"));
+    if(auto==="catalog"){
+        const router=path.join(runtime,"router.js");
+        fs.writeFileSync(router,fs.readFileSync(router,"utf8").replace("setTimeout(check,90000)","setTimeout(check,350)"));
+    }
     if(auto==="legacy"){
         const router=path.join(runtime,"router.js");
         fs.writeFileSync(router,fs.readFileSync(router,"utf8")
@@ -39,6 +43,7 @@ function harness(t,auto=false){
         'const {id,method,params:p,result}=JSON.parse(s);if(id==null)return;',
         'const fs=require("node:fs"),path=require("node:path");',
         'const flag=name=>path.join(__dirname,name);',
+        'if(label==="Рабочий"&&method==="initialize")fs.appendFileSync(flag("starts"),"x");',
         'if(label==="Рабочий"&&fs.existsSync(flag("old-owner"))){',
         ' const first=fs.readFileSync(flag("old-owner"),"utf8")==="legacy";',
         ' if(method==="handoff/runtime")return tell({id,result:{state:first?"legacy":"ready",pid:101}});',
@@ -325,4 +330,25 @@ test("legacy remote drains while idle, router restores the pinned chat without s
     assert.deepEqual(rows.filter(v=>v.method==="thread/resume").map(v=>v.p),[{threadId:id,excludeTurns:true}]);
     assert.ok(rows.some(v=>v.method==="handoff/watch"&&v.p.threadId===id));
     assert.ok(!rows.some(v=>v.method==="turn/start"||v.method==="thread/queue/add"));
+});
+
+test("idle remote catalog closes its own proxy, revalidates the old route and retains an open tab",{timeout:16000},async t=>{
+    const {rpc,runtime}=harness(t,"catalog");
+    await rpc("initialize",{clientInfo:{name:"history",version:"1"}});
+    const starts=()=>fs.readFileSync(path.join(runtime,"starts"),"utf8").length;
+    const params={threadId:"Рабочий"};
+    const r=await rpc("thread/list");
+    assert.ok(r.data.some(t=>t.id===params.threadId));
+    assert.equal(starts(),1);
+    await new Promise(resolve=>setTimeout(resolve,950));
+    assert.equal((await rpc("thread/read",params)).thread.cwd,"Рабочий");
+    assert.equal(starts(),2);
+    await rpc("thread/resume",{...params,initialTurnsPage:{limit:1}});
+    await new Promise(resolve=>setTimeout(resolve,950));
+    assert.equal((await rpc("thread/read",params)).thread.cwd,"Рабочий");
+    assert.equal(starts(),2);
+    await rpc("thread/unsubscribe",params);
+    await new Promise(resolve=>setTimeout(resolve,950));
+    assert.equal((await rpc("thread/read",params)).thread.cwd,"Рабочий");
+    assert.equal(starts(),3);
 });

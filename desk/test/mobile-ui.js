@@ -71,6 +71,29 @@ async function check({tls,send,run,click,resize,ready,until,shot,output,storage,
       tabs:[{id:'b',status:'working'},{id:'a',status:'idle'}],
       events:[{id:'a',at:Date.now(),kind:'question'}]
     }):method==='handoff/attach'?Promise.resolve({protocol:1}):original(method,args)
+    const routes=bridge.call
+    bridge.call=(method,args)=>method==='handoff/column'?Promise.resolve({
+      model:'mobile-test',contextPercent:61,profile:{label:'Demo',plan:'Pro',windows:[
+        {remaining:67,minutes:300,reset:Date.now()+3600000},{remaining:84,minutes:10080,reset:Date.now()+86400000}],
+        models:[{model:'mobile-test',label:'Mobile Test',efforts:['low','high'],defaultEffort:'high'}]}}):routes(method,args)
+    bridge.turns[0].items[1].text='| ПК | Статус |\n|---|---|\n| Demo | **Готово** |\n| A | <b>текст</b> |'
+    await click('.hd-card .hd-reload')
+    assert.ok(await until('document.querySelector(".hd-card .hd-usage").textContent.includes("33%")'))
+    assert.ok(await until('document.querySelector(".hd-card table strong")?.textContent==="Готово"'))
+    assert.equal(await run('!!document.querySelector(".hd-card table b")'),false)
+    assert.equal(await run('handoff.cards[0].field.value'),'Проверка звука')
+    assert.equal(await run('document.querySelectorAll(".phone-tray img").length'),1)
+    assert.ok(await run('document.querySelector(".hd-card .hd-meter").textContent.includes("61%")'))
+    await run('document.querySelector("#toast").hidden=true')
+    await shot(output+'-usage',390,844)
+    await click('.hd-card .hd-model')
+    assert.ok(await until('document.querySelector(".model-list")?.options.length===2'))
+    await run('const model=document.querySelector(".model-list");model.value="mobile-test";model.onchange()')
+    assert.equal(await run('document.querySelector(".effort-list").value'),'high')
+    await click('#dismiss')
+    bridge.turns[0].items[1].text='world'
+    await click('.hd-card .hd-reload')
+    assert.ok(await until('!document.querySelector(".hd-card table")'))
     await require('./call-ui')({bridge,send,run,click,resize,until,shot,output,pause})
     await click('.hd-card .ide-tabs')
     await click('dialog .places')

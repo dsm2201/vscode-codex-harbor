@@ -106,6 +106,9 @@ async function run(){
             }
             // Reopen through the actual owner without sending any new input.
             const beforeReopen=requests;
+            // System instructions and CLI accounting affect the post-compaction
+            // percentage. The reopened history must retain both actual readings.
+            const observed=row.compaction.history.map(({before,after})=>({before,after}));
             owner.fromClient(viewer,{id:"reopen",method:"thread/resume",params:{threadId,excludeTurns:true}});
             await waitFor(()=>messages.some(m=>m.id==="reopen"));
             const reopened=messages.find(m=>m.id==="reopen").result.thread;
@@ -115,7 +118,13 @@ async function run(){
             await waitFor(()=>messages.some(m=>m.params?.state==="history"));
             const saved=messages.find(m=>m.params?.state==="history").params;
             assert.equal(saved.compaction.count,2);assert.ok(Number.isInteger(saved.contextPercent));
-            if(automatic)assert.ok(saved.compaction.history.every(r=>Math.floor(r.before)===94&&Math.floor(r.after)===4));
+            if(automatic)assert.ok(observed.every(r=>Math.floor(r.before)===94&&r.after>0&&r.after<10));
+            // The live meter uses whole percentages. The rollout may provide decimals.
+            const whole=({before,after})=>[Math.floor(before),Math.floor(after)];
+            // The manual fixture injects the 96% signal directly into memory.
+            // That synthetic 'before' reading is absent from the CLI rollout.
+            if(automatic)assert.deepEqual(saved.compaction.history.map(whole),observed.map(whole));
+            else assert.deepEqual(saved.compaction.history.map(r=>Math.floor(r.after)),observed.map(r=>r.after));
             assert.equal(requests,beforeReopen);
             console.log("CLI resume without model request",saved.contextPercent,saved.compaction.history);
             // Inject two weak results after the real CLI turn. The DB, queue, transfer and archive are real.
@@ -152,6 +161,30 @@ async function run(){
         const previous=organize([active,...older]).find(t=>t.prior);
         assert.equal(previous?.id,threadId);
         assert.ok(previous.leftAt&&previous.archived);
+        const found=[];
+        const local={id:"local",name:"QA",local:true};
+        const search=require("../lib/archiveMemory").createArchive({
+            devices:[local],assertCurrent(){},async read(spec,fn){
+                assert.equal(spec,local);
+                return fn(async(m,p)=>{
+                    assert.ok(["thread/list","thread/read","thread/turns/list"].includes(m));
+                    const result=await call(m,p);
+                    if(m==="thread/list"){
+                        result.harborFamilies=families(dir,result.data);
+                        result.harborTimeline=require("../lib/threadHistory").timeline(dir,result.data);
+                    }
+                    return result;
+                });
+            }
+        },()=>true,m=>found.push(m));
+        await search.handle({type:"archiveFind",text:"QA answer",onlyOld:true});
+        assert.equal(found.at(-1).count,1);
+        assert.equal(found[0].item.archived,true);
+        assert.ok(found[0].item.events.some(e=>e.kind==="prior"));
+        assert.ok(found[0].item.events.some(e=>e.kind==="archive"));
+        await search.handle({type:"archiveRead",token:found[0].item.token});
+        assert.ok(found.at(-1).messages.some(m=>m.text==="QA answer"));
+        assert.equal(requests,originalRequests+1);
         const browse=restore=>conversation(call,previous,null,restore,dir,()=>{},(a,b)=>a===b);
         const page=await browse(false);
         assert.ok(page.messages.some(m=>m.text==="QA answer"));

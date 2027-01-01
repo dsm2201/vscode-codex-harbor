@@ -93,7 +93,7 @@ async function call(action,args={},signal,again=true){
       if(submitted===session)await renew()
       // Only a read may be repeated after reauthentication. Preserve the draft
       // and leave all actions to the user if the previous result is uncertain.
-      if(['bootstrap','watch','older','list','activity','desktops','queueItems','overview','resolveEvent'].includes(action))
+      if(['bootstrap','watch','column','older','list','activity','desktops','queueItems','overview','resolveEvent'].includes(action))
         return call(action,args,signal,false)
       throw Error('Связь восстановлена. Проверь историю перед повтором действия.')
     }
@@ -132,6 +132,87 @@ function deviceStatus(){
   b.dataset.status=count===hosts.length?'ready':'warn'
   b.title='Компьютеры и состояние подключения'
 }
+const choiceKey=(host,id)=>'model.'+device+'.'+stateKey(host,id)
+const timeOf=(ts,full=false)=>Number.isFinite(ts)?new Date(ts).toLocaleString('ru-RU',
+  {day:'2-digit',month:'2-digit',...(full?{year:'numeric'}:{}),hour:'2-digit',minute:'2-digit'}):'—'
+function quota(w,full){
+  const n=w.minutes
+  const label=!n?'Лимит':n%1440===0?n/1440+'д':n%60===0?n/60+'ч':n+'м'
+  const percent=Math.round((100-w.remaining)*10)/10
+  return label+' '+percent+'%'+(w.reset?(full?' · сброс ':' ↻ ')+timeOf(w.reset,full):'')
+}
+function columnLabel(s){
+  const {query:q,state:st,info}=s
+  const pct=st?.contextPercent??info?.contextPercent
+  const usage=q('hd-usage'),meter=q('hd-meter'),model=q('hd-model'),reload=q('hd-reload')
+  const rows=info?.windows||[]
+  const who=info?.label||'Профиль'
+  const text=[who,...rows.map(w=>quota(w,true))].join(' · ')
+  if(usage.title!=='Использовано · '+text){
+    usage.replaceChildren(el('b','',who))
+    for(const w of rows){
+      const reset=w.reset?new Date(w.reset):null,today=reset&&reset.toDateString()===new Date().toDateString()
+      const compact=reset?today?reset.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):
+        reset.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'}):'—'
+      const limit=el('span','window-quota',quota({...w,reset:null},false))
+      limit.append(el('small','',' ↻ '+compact))
+      usage.append(limit)
+    }
+    usage.title='Использовано · '+text
+  }
+  meter.textContent=Number.isFinite(pct)?'◔ '+pct+'%':'◔ —'
+  meter.dataset.high=pct>=80
+  model.textContent=[s.choice?.model||info?.model||st?.meta.model||'Модель',s.choice?.effort||info?.effort].filter(Boolean).join(' · ')+' ⌄'
+  reload.disabled=!s.id||s.busy||s.refreshing
+  reload.classList.toggle('loading',s.refreshing)
+  for(const b of [usage,model,meter])b.disabled=!st
+}
+async function readColumn(s,force=false){
+  if(!s.id||s.infoRequest||(!force&&Date.now()-s.infoTime<45000))return s.infoRequest
+  const epoch=s.epoch
+  s.infoTime=Date.now()
+  s.infoRequest=call('column',{host:s.host,threadId:s.id},s.abort.signal).then(info=>{
+    if(s.epoch===epoch){s.info=info;label(s)}
+  }).catch(()=>{if(s.epoch===epoch){s.info=null;label(s)}})
+    .finally(()=>{if(s.epoch===epoch)s.infoRequest=null})
+  return s.infoRequest
+}
+async function columnDialog(s){
+  const epoch=s.epoch,active=modal('Профиль и модель · '+chats[s.i].host)
+  body.append(el('div','', 'Проверяю лимиты…'))
+  await readColumn(s,true)
+  if(!active()||s.epoch!==epoch)return
+  const info=s.info,models=(info?.models||[]).filter(m=>m.efforts?.length)
+  const pct=s.state?.contextPercent??info?.contextPercent
+  body.replaceChildren(el('strong','',[info?.label||'Профиль недоступен',info?.plan].filter(Boolean).join(' · ')),
+    el('div','quota-detail',basename(s.state.meta.cwd)+' · Контекст '+(Number.isFinite(pct)?pct+'%':'—')))
+  if(!info?.windows?.length)body.append(el('div','quota-detail','Данные о лимитах недоступны'))
+  for(const w of info?.windows||[])body.append(el('div','quota-detail','Использовано · '+quota(w,true)))
+  const model=el('select','model-list'),effort=el('select','effort-list')
+  model.setAttribute('aria-label','Модель');effort.setAttribute('aria-label','Усилие')
+  model.add(new Option('Как в чате',''))
+  for(const m of models)model.add(new Option(m.label,m.model))
+  if(models.some(m=>m.model===s.choice?.model))model.value=s.choice.model
+  const options=()=>{
+    const m=models.find(m=>m.model===model.value)
+    effort.replaceChildren()
+    const names={none:'Без рассуждения',minimal:'Минимальное',low:'Низкое',medium:'Среднее',high:'Высокое',xhigh:'Максимальное'}
+    for(const level of m?.efforts||[])effort.add(new Option(names[level]||level,level))
+    effort.disabled=!m
+    const wanted=m&&s.choice?.model===m.model?s.choice.effort:m?.defaultEffort
+    if(m?.efforts.includes(wanted))effort.value=wanted
+  }
+  model.onchange=options;options()
+  body.append(el('p','','Для следующих сообщений с этого устройства в выбранном чате. Уточнения и очередь сохраняют текущую модель.'),model,effort)
+  if(!models.length)body.append(el('p','','Список моделей пока недоступен. Проверьте версию Harbor на этом ПК.'))
+  body.append(btn('Сохранить',()=>{
+    if(s.epoch!==epoch||!active()){dialog.close();return}
+    s.choice=model.value?{model:model.value,effort:effort.value}:null
+    save(choiceKey(s.host,s.id),s.choice)
+    dialog.close()
+    columnLabel(s)
+  },'choice-save'))
+}
 function label(s){
   const st=s.state,h=showDevice(s.host)
   const pending=st?.pending?.length
@@ -148,8 +229,7 @@ function label(s){
   const q=s.query
   s.c.node.dataset.working=!!st?.turnId
   q('thread-pick').title=subject+' · Выбрать другой чат'
-  q('hd-address b').textContent=host
-  q('hd-address span').textContent=st?basename(st.meta.cwd)+' · '+(st.meta.model||'Codex'):''
+  columnLabel(s)
   q('hd-address').title=st?.meta.cwd||''
   const stop=q('stop')
   stop.hidden=!st?.turnId||!st.owned
@@ -183,19 +263,98 @@ function label(s){
     hint.hidden=!hint.childNodes.length
   }
   notice.replaceChildren()
-  const msg=s.error||s.problem||st?.warning||(!st?.turnId&&st?.activity==='Ошибка'?'Запрос завершился с ошибкой.':'')
+  const msg=s.error||s.problem||st?.warning||(s.info?.next?'Есть продолжение этого чата.':'')||(!st?.turnId&&st?.activity==='Ошибка'?'Запрос завершился с ошибкой.':'')
   notice.hidden=!msg
   if(msg){
     notice.append(el('span','',msg+' '))
     if(s.error)notice.append(btn('Обновить',()=>resume(s)))
     else if(s.problem)notice.append(btn('Понятно',()=>{s.problem='';label(s)}))
+    else if(s.info?.next)notice.append(btn('Открыть',()=>select(s,s.host,s.info.next,'')))
   }
+}
+// Tables render from text only, including escaped pipes and pipes in code.
+function cells(line){
+  let s=line.trim().replace(/^\|/,'').replace(/(?<!\\)\|$/,'')
+  const result=[]
+  let at=0
+  for(const match of s.matchAll(/`[^`]*`|\\\||\|/g)){
+    if(match[0]!=='|')continue
+    result.push(s.slice(at,match.index))
+    at=match.index+1
+  }
+  result.push(s.slice(at))
+  return result.map(v=>v.trim().replace(/\\\|/g,'|'))
 }
 function formatted(text){
   const box=el('div','text-part')
+  const lines=text.replace(/\r\n?/g,'\n').split('\n')
+  for(let i=0;i<lines.length;){
+    const line=lines[i]
+    if(line.startsWith('```')){
+      const start=i++
+      while(i<lines.length&&!lines[i].startsWith('```'))i++
+      if(i<lines.length)i++
+      box.append(inline(lines.slice(start,i).join('\n')))
+      continue
+    }
+    if(line.includes('|')&&lines[i+1]?.includes('|')){
+      const head=cells(line),align=cells(lines[i+1])
+      if(head.length>1&&head.length<=32&&head.length===align.length&&align.every(x=>/^:?-{2,}:?$/.test(x))){
+        const frame=el('div','table-scroll'),table=el('table')
+        const add=(part,values,tag)=>{
+          const tr=el('tr')
+          for(const [j,rule] of align.entries()){
+            const cell=el(tag)
+            if(tag==='th')cell.scope='col'
+            if(rule.endsWith(':'))cell.className=rule.startsWith(':')?'center':'right'
+            cell.append(inline(values[j]||''))
+            tr.append(cell)
+          }
+          part.append(tr)
+        }
+        add(table.createTHead(),head,'th')
+        const content=table.createTBody()
+        i+=2
+        while(i<lines.length&&lines[i].includes('|')&&!lines[i].startsWith('```')){
+          const row=cells(lines[i])
+          if(row.length>head.length)break
+          add(content,row,'td')
+          i++
+        }
+        frame.tabIndex=0
+        frame.append(table);box.append(frame)
+        continue
+      }
+    }
+    if(/^\s*(?:[-*+]|\d+\.)\s+/.test(line)){
+      const ordered=/^\s*\d/.test(line)
+      const list=el(ordered?'ol':'ul')
+      if(ordered)list.start=parseInt(line,10)||1
+      const rule=ordered?/^\s*\d+\.\s+/:/^\s*[-*+]\s+/
+      while(i<lines.length&&rule.test(lines[i])){
+        const item=el('li')
+        item.append(inline(lines[i++].replace(rule,'')))
+        list.append(item)
+      }
+      box.append(list);continue
+    }
+    if(/^\s*(?:---+|___+|\*\*\*+)\s*$/.test(line))box.append(el('hr'))
+    else if(/^> /.test(line)){
+      const quote=el('blockquote')
+      quote.append(inline(line.slice(2)));box.append(quote)
+    }else{
+      box.append(inline(line))
+      if(i+1<lines.length)box.append('\n')
+    }
+    i++
+  }
+  return box
+}
+function inline(text){
+  const box=el('span')
   // Render the small chat Markdown subset using text nodes. No HTML, images,
   // file links or active output from a repository are executed in the page.
-  const re=/(```[^\n]*\n[\s\S]*?(?:```|$)|`[^`\n]+`|\*\*[^*\n]+\*\*|^#{1,4} [^\n]+|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/gm
+  const re=/(```[^\n]*\n[\s\S]*?(?:```|$)|`[^`\n]+`|\*\*[^*\n]+\*\*|(?<!\w)__[^_\n]+__(?!\w)|(?<!\w)_[^_\n]+_(?!\w)|\*[^*\n]+\*|^#{1,4} [^\n]+|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/gm
   let at=0
   for(const match of text.matchAll(re)){
     const v=match[0]
@@ -207,7 +366,8 @@ function formatted(text){
         try{await navigator.clipboard.writeText(code);toast('Скопировано')}catch{toast('Выделите текст для копирования.')}
       },'copy'),code)
       box.append(pre)
-    }else if(v.startsWith('**'))box.append(el('strong','',v.slice(2,-2)))
+    }else if(v.startsWith('**')||v.startsWith('__'))box.append(el('strong','',v.slice(2,-2)))
+    else if(v.startsWith('_')||v.startsWith('*'))box.append(el('em','',v.slice(1,-1)))
     else if(v.startsWith('`'))box.append(el('code','',v.slice(1,-1)))
     else if(v.startsWith('#'))box.append(el('span','subhead',v.replace(/^#+ /,'')))
     else{
@@ -327,7 +487,8 @@ function select(s,host,id,title){
   s.abort?.abort()
   const c=s.c
   Object.assign(s,{host,id,title,epoch:s.epoch+1,connected:false,state:null,cursor:null,version:null,
-    error:'',problem:'',older:[],nodes:new Map(),abort:new AbortController()})
+    error:'',problem:'',older:[],nodes:new Map(),abort:new AbortController(),
+    info:null,infoTime:0,infoRequest:null,refreshing:false,force:true,choice:get(choiceKey(host,id),null)})
   const saved=views.get(stateKey(host,id))
   c.positions=saved?.positions||{}
   s.restoreView=saved
@@ -350,9 +511,12 @@ async function watch(s,epoch){
   let failures=0
   while(!stopped&&s.epoch===epoch){
     try{
-      const result=await call('watch',{host:s.host,threadId:s.id,rev:s.version,compact:true,slot:s.i},s.abort.signal)
+      const force=s.force
+      const result=await call('watch',{host:s.host,threadId:s.id,rev:s.version,compact:true,force,slot:s.i},s.abort.signal)
       if(s.epoch!==epoch||stopped)return
       const first=!s.state,old=s.state
+      if(force)s.force=false
+      if(force||Date.now()-s.infoTime>60000)void readColumn(s,force)
       if(!result.same&&result.meta.id!==s.id)throw Error('Получен другой чат.')
       if(!result.same){
         if(result.base!==undefined){
@@ -384,6 +548,15 @@ async function watch(s,epoch){
           externalNotice(s,result.activity)
         label(s)
         renderFeed(s,{first})
+        if(s.refreshing){
+          s.refreshing=false
+          s.c.log.scrollTop=s.c.log.scrollHeight
+          s.c.pin=true
+          s.c.positions={last:'end'}
+          s.query('jump').hidden=true
+          columnLabel(s)
+          toast('Переписка обновлена · '+chats[s.i].host)
+        }
         if(continuous)s.voice?.changed(s,old)
       }else if(failures){
         s.connected=true
@@ -398,6 +571,7 @@ async function watch(s,epoch){
       if(stopped||s.epoch!==epoch)return
       s.connected=false
       s.error=error.message
+      s.refreshing=false
       s.version=null
       showDevice(s.host).online=false
       if(!s.state)s.c.log.replaceChildren(el('div','placeholder','Выберите чат или проверьте связь с компьютером.'))
@@ -415,12 +589,21 @@ async function list(host,opts={}){
   }catch(e){showDevice(host).online=false;throw e}
   finally{deviceStatus()}
 }
-function resume(s){
+function resume(s,manual=false){
   if(s.busy)return
   if(s.id){
     s.abort?.abort()
     s.abort=new AbortController()
     s.version=null
+    s.force=true
+    s.infoRequest=null
+    s.paging=false
+    s.refreshing=manual
+    if(manual){
+      s.older=[]
+      s.restoreView=null
+    }
+    columnLabel(s)
     watch(s,++s.epoch)
   }else connect(s,showDevice(s.host),null)
 }
@@ -462,7 +645,7 @@ async function send(s,queue=false){
   const type=queue?'queue':s.state.turnId?'steer':'send'
   if(queue&&!confirm('Добавить сообщение в очередь Codex на '+chats[s.i].host+'? Оно будет ждать обработки этим чатом.'))return
   const id=nonce()
-  const request=perform(s,type,{nonce:id,text,images:images.length?images:undefined})
+  const request=perform(s,type,{nonce:id,text,choice:type==='send'?s.choice:undefined,images:images.length?images:undefined})
   if(s.dictated)s.voice?.sent(request,id)
   const ok=await request
   if(ok){
@@ -926,6 +1109,8 @@ function wire(s){
     query('new-thread').before(tabs)
     if(device)window.harborCall.wire(s,{call,toast,review,visit,host:()=>showDevice(s.host)?.name})
   }
+  query('hd-reload').onclick=()=>resume(s,true)
+  for(const name of ['hd-usage','hd-model','hd-meter'])query(name).onclick=()=>columnDialog(s)
   query('thread-pick').onclick=()=>picker(s)
   query('new-thread').onclick=()=>picker(s,true)
   c.field.oninput=()=>{draft(s);label(s)}
@@ -1019,10 +1204,14 @@ if(location.protocol==='https:'){
   manual.append(el('summary','','Установленное приложение просит войти?'),
     el('div','','В меню телефона на основном ПК скопируй приглашение для другого ПК и вставь сюда в течение минуты.'),input,connect)
   $('#gate').append(retry,manual)
-  document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){phone.silence();return}
-    if(stopped||!mobile)return
+  let lastWake=0
+  function wake(){
+    if(stopped||!mobile||document.hidden||Date.now()-lastWake<700)return
+    lastWake=Date.now()
     for(const s of slots)if(s.id&&!s.busy)resume(s)
-  })
+  }
+  document.addEventListener('visibilitychange',()=>document.hidden?phone.silence():wake())
+  window.addEventListener('pageshow',event=>{if(event.persisted)wake()})
+  window.addEventListener('online',wake)
 }
 })()

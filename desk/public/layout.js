@@ -7,6 +7,7 @@
   const action=name=>$('[data-action="'+name+'"]')
   const board=el('board'), area=el('viewport'), shell=el('window')
   const shapes={
+    refresh:'M20 5v6h-6M4 19v-6h6M5 9a7.5 7.5 0 0 1 13-3l2 5M4 13l2 5a7.5 7.5 0 0 0 13-3',
     stop:'M6 6h12v12H6z',
     down:'M6 9l6 6 6-6',
     cog:'M3 8h6 M15 8h6 M3 16h10 M19 16h2 M15 8A3 3 0 1 1 9 8a3 3 0 1 1 6 0 M19 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0',
@@ -179,7 +180,10 @@
       '<div class="hd-compose"><textarea rows="1" autocomplete="off" disabled placeholder="Подключение…" maxlength="24000"></textarea>'+
       '<button class="stop" type="button" title="Остановить ответ" aria-label="Остановить ответ" hidden>'+icon('stop')+'</button>'+
       '<button class="hd-send" type="button" disabled title="Отправить">'+icon('enter',18)+'</button></div>'+
-      '<div class="hd-address"><b></b><span></span><button class="enqueue" disabled type="button" title="Добавить в очередь Codex">В очередь</button></div></div></div>'
+      '<div class="hd-address"><button type="button" class="hd-usage" title="Профиль и лимиты"></button>'+
+      '<button type="button" class="hd-reload" title="Обновить переписку" aria-label="Обновить переписку">'+icon('refresh',16)+'</button>'+
+      '<button type="button" class="hd-model" title="Модель и усилие"></button><button type="button" class="hd-meter" title="Использование контекста"></button>'+
+      '<button class="enqueue" disabled type="button" title="Добавить в очередь Codex">В очередь</button></div></div></div>'
     const get=cls=>node.querySelector('.hd-'+cls)
     const field=get('compose').querySelector('textarea'),send=get('send'),log=get('dialog')
     const card={node,field,log,header:get('title'),content:get('content'),hide:get('hide'),zoom:get('zoom'),host:get('device'),edges:[],positions:{}}

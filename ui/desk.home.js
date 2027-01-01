@@ -92,11 +92,11 @@ function render(){
     if(restore)restore.focus({preventScroll:true});
 }
 function controls(){
-    for(const b of document.querySelectorAll("button"))b.disabled=busy||historyPage.loading&&b.id==="more";
+    for(const b of document.querySelectorAll("main button"))b.disabled=busy||historyPage.loading&&b.id==="more";
 }
 query.oninput=render;
 document.addEventListener("keydown",event=>{
-    if(busy||event.ctrlKey||event.metaKey||event.altKey)return;
+    if(get("memory").open||busy||event.ctrlKey||event.metaKey||event.altKey)return;
     if(preview){if(event.key==="Escape")get("back").click();return;}
     const rows=[...chats.querySelectorAll(".row")],active=rows.indexOf(document.activeElement);
     if(event.key==="Enter"&&document.activeElement===query){event.preventDefault();rows[0]?.click();}
@@ -142,3 +142,109 @@ window.addEventListener("message",({data:m})=>{
 });
 query.focus();
 send("ready");
+
+const memory=get("memory"),hits=get("hits"),statusLine=get("memoryStatus"),readMemory=get("readMemory");
+const timelineLabels={prior:"В прежних",current:"Актуальный",archive:"В архиве",restore:"Восстановлен"};
+const items=new Map();
+let selectedMemory,working=false,summary="";
+function searching(on){
+    working=on;
+    for(const id of ["searchNow","olderMemory","scanMore","latestMemory","toResults"])get(id).disabled=on;
+}
+function results(){
+    selectedMemory=null;
+    get("memoryText").replaceChildren();
+    hits.hidden=get("searchMemory").hidden=false;
+    readMemory.hidden=true;
+    get("scanMore").hidden=!hits.dataset.more;
+    statusLine.textContent=summary;
+}
+function findMemory(more){
+    if(working)return;
+    const time=(id,exclusive)=>{
+        if(!get(id).value)return null;
+        const t=new Date(get(id).value+"T00:00:00");
+        if(exclusive)t.setDate(t.getDate()+1);
+        return t.getTime();
+    };
+    if(!more){
+        items.clear();hits.replaceChildren();delete hits.dataset.more;
+        results();
+    }
+    searching(true);
+    statusLine.textContent="Проверяю историю…";
+    api.postMessage({type:more?"archiveMore":"archiveFind",host:get("source").value,text:get("phrase").value,
+        project:get("project").value,since:time("fromDate"),until:time("toDate",true),onlyOld:get("onlyOld").checked});
+}
+function requestPage(extra){
+    if(working||!selectedMemory)return;
+    searching(true);
+    statusLine.textContent="Загружаю сообщения…";
+    api.postMessage({type:"archiveRead",token:selectedMemory.token,...extra});
+}
+get("archive").onclick=()=>{
+    if(busy)return;
+    searching(true);summary="Подключаюсь…";results();memory.showModal();
+    api.postMessage({type:"archiveOpen"});
+};
+get("searchMemory").onsubmit=e=>{e.preventDefault();findMemory(false);};
+get("scanMore").onclick=()=>findMemory(true);
+get("leaveMemory").onclick=()=>memory.close();
+get("toResults").onclick=results;
+get("latestMemory").onclick=()=>requestPage({latest:true});
+get("olderMemory").onclick=()=>requestPage({older:true});
+memory.onclose=()=>{
+    items.clear();hits.replaceChildren();delete hits.dataset.more;
+    get("searchMemory").reset();get("timeline").replaceChildren();get("memoryTitle").textContent="";
+    results();api.postMessage({type:"archiveClose"});
+};
+function eventLine(item){
+    return timelineLabels[item.kind]+" · "+stampLabel.format(item.at);
+}
+window.addEventListener("message",({data:m})=>{
+    if(!memory.open)return;
+    if(m.type==="archiveHosts"){
+        const s=get("source");
+        s.replaceChildren(new Option("Все компьютеры",""));
+        for(const h of m.hosts)s.add(new Option(h.name,h.id));
+        searching(false);get("phrase").focus();findMemory(false);
+    }else if(m.type==="archiveHit"){
+        const t=m.item;
+        items.set(t.token,t);
+        const b=element("button","","result");
+        const last=t.events.at(-1),date=last?eventLine(last):t.activity?"Последняя активность · "+stampLabel.format(t.activity):"Дата неизвестна";
+        const status=t.archived?"Архив":t.prior?"Прежний":"Актуальный";
+        b.append(element("strong",t.title),element("small",[t.machine,t.project,status,date].join(" · ")));
+        if(t.excerpt)b.append(element("span",t.excerpt));
+        b.onclick=()=>{
+            if(working)return;
+            selectedMemory=t;
+            get("memoryTitle").textContent=[t.title,t.machine,t.project].join(" · ");
+            get("timeline").replaceChildren(...t.events.map(e=>element("div",eventLine(e))));
+            readMemory.hidden=false;
+            get("searchMemory").hidden=hits.hidden=get("scanMore").hidden=true;
+            get("olderMemory").hidden=true;
+            get("memoryText").replaceChildren();
+            requestPage({});
+        };
+        hits.append(b);
+        statusLine.textContent="Проверяю историю… Найдено чатов · "+items.size;
+    }else if(m.type==="archiveDone"){
+        summary="Найдено чатов · "+m.count+(m.more?" · Остались страницы":"")+
+            (m.failed.length?" · Нет данных от "+m.failed.join(", "):"")+(m.skipped?" · Не прочитано "+m.skipped:"");
+        hits.dataset.more=m.more?"yes":"";
+        searching(false);results();
+    }else if(m.type==="archivePage"&&selectedMemory?.token===m.token){
+        const text=get("memoryText");
+        const rows=m.messages.map(msg=>{
+            const msgRow=element("article","");
+            msgRow.append(element("strong",msg.user?"Вы":"Codex"),element("div",msg.text));return msgRow;
+        });
+        if(m.older)text.prepend(...rows);else text.replaceChildren(...rows);
+        get("olderMemory").hidden=!m.more;
+        statusLine.textContent="Только чтение · история не изменяется";
+        searching(false);
+    }else if(m.type==="archiveError"){
+        searching(false);statusLine.textContent="История изменилась или недоступна. Повторите поиск.";
+    }
+});
