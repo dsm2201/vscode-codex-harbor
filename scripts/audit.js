@@ -22,7 +22,7 @@ for(const file of ["readme.md","changelog.md","THIRD_PARTY.md","assets/harbor.pn
     "lib/exchange.js","lib/chatFiles.js","lib/outcomes.js","lib/deskFeed.js","lib/mobile.js","lib/mobileTrust.js","lib/mobilePush.js","lib/pushBundle.js","lib/pushBundle.LICENSE",
     "desk/public/sw.js","desk/public/manifest.webmanifest","desk/public/mobile.js","desk/public/speech.js","desk/public/harbor-192.png","desk/public/harbor-512.png",
     "lib/deskVoice.js","desk/voice.js","desk/public/call.js","desk/public/call.css",
-    "lib/officeVoice.js","lib/welcomeAudio.js","lib/voiceDispatch.js","lib/callGraph.js","desk/public/callStage.js",
+    "lib/officeVoice.js","lib/welcomeAudio.js","lib/welcome.wav","lib/voiceDispatch.js","lib/callGraph.js","desk/public/callStage.js",
     "lib/callLog.js","lib/office.js","lib/officePanel.js","lib/googleSetup.js","lib/finance.js",
     "lib/modelPolicy.js","lib/specialistCard.js","lib/officeAdvisor.js","lib/advisorRunner.js","lib/skillReader.js","lib/skillReaderBundle.js",
     "lib/knowledgeVault.js","lib/knowledgeSource.js","lib/knowledgeIndex.js","lib/knowledgeWorker.js","lib/knowledgeMap.js","lib/knowledgeSetup.js","lib/obsidianView.js",
@@ -40,6 +40,11 @@ for(const file of ["readme.md","changelog.md","THIRD_PARTY.md","assets/harbor.pn
     "profiles/LICENSE","assets/qrcode.LICENSE","skills/extension.js","skills/ui/panel.js","profiles/dist/extension.js","profiles/bin/codex-account-profiles","profiles/bin/windows-x64/codex-account-profiles.exe"]){
     assert.ok(files.includes("extension/"+file),"Missing "+file);
 }
+const welcome=tar("-xOf",vsix,"extension/lib/welcome.wav");
+assert.ok(welcome.equals(fs.readFileSync(path.join(cwd,"lib/welcome.wav"))),"Greeting changed during packaging");
+assert.equal(welcome.toString("ascii",0,4),"RIFF");
+assert.equal(welcome.toString("ascii",8,12),"WAVE");
+assert.equal(welcome.readUInt32LE(40),welcome.length-44);
 const signals=[
     /-----BEGIN [\w ]*PRIVATE KEY-----/,
     /(?:gh[pousr]_|github_pat_|sk-(?:proj-)?)[A-Za-z0-9_-]{26,}/,

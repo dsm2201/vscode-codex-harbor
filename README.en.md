@@ -92,7 +92,7 @@ Both displays start off. «Карта здесь» controls only this client. «
 
 ### Calls and Siri
 
-The Orchestrator greets you once on connection. Since 5.2.2 the Realtime gateway prepares the fixed phrase with a Russian Windows voice and caches it in memory. Device speech is the fallback. Tap «Включить звук» if playback is suspended. Wait for the listening indicator before speaking. The greeting creates no task or message. Direct specialist calls are unchanged.
+Since 5.2.3 Harbor preloads a fixed Russian greeting recorded with OpenAI Realtime. It plays once after you confirm the call, while the connection opens. Dictation mode uses the same recording and device speech for subsequent replies. Tap «Включить звук» if playback is suspended. Wait for the listening indicator before speaking. The greeting creates no task or message. Direct specialist calls are unchanged.
 
 Direct calls use Codex voice. Say «Завершить звонок» as a standalone command to end the call. Jobs continue. The chat shows start and end times and duration when history loads. The local profile stores up to 160 markers per chat. These markers never trigger a model turn.
 

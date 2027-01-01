@@ -46,7 +46,7 @@ function draw(v){
     mode='wait';status='Завершаю звонок';detail='Микрофон выключен'
   }else if(unavailable){
     mode='lost';status='Связь прервалась';detail='Микрофон на паузе'
-  }else if(!v.ready){
+  }else if(!v.ready&&!v.introBlocked&&!v.intro?.started){
     mode='loading';status=v.mic?'Подключаюсь':'Включаю микрофон'
     detail=v.mic?'Устанавливаю связь с Codex':'Разрешите доступ к микрофону'
   }else if(pending){
@@ -56,7 +56,7 @@ function draw(v){
   }else if(v.intro&&!v.intro.started){
     mode='loading';status='Готовлю приветствие';detail='Микрофон на паузе'
   }else if(v.intro){
-    mode='speaking';status='Говорю';detail='Приветствие · микрофон на паузе'
+    mode='speaking';status='Говорю';detail=v.ready?'Приветствие · микрофон на паузе':'Подключаю звонок · микрофон на паузе'
   }else if(now<v.speaking){
     mode='speaking';status='Говорю';detail=working&&!v.office?'Задача выполняется на '+v.host:'Можно перебить'
   }else if(working){
@@ -110,8 +110,6 @@ function stop(message){
   const v=live
   if(!v)return
   live=null
-  clearTimeout(v.introTimer)
-  if(v.intro?.speech)window.speechSynthesis.cancel()
   v.intro=null
   v.player?.close()
   clearInterval(v.timer)
@@ -154,85 +152,22 @@ async function pulse(v){
   }catch(e){if(live===v)stop(e.message)}
   finally{v.polling=false}
 }
-// The gateway renders a fixed WAV. Neither a transcript nor an acknowledged
-// Realtime append proves the phone received audio before the first user turn.
-function prepareWelcome(rpc){
-  let ctx
-  try{
-    ctx=new (window.AudioContext||window.webkitAudioContext)()
-    void ctx.resume().catch(()=>{})
-    const prime=ctx.createBufferSource()
-    prime.buffer=ctx.createBuffer(1,1,ctx.sampleRate)
-    prime.connect(ctx.destination)
-    prime.start()
-  }catch{void ctx?.close().catch(()=>{});return}
-  const buffer=rpc({op:'welcomeAudio'}).then(async({wav})=>{
-    if(!wav||ctx.state==='closed')return
-    const bytes=Uint8Array.from(atob(wav),c=>c.charCodeAt(0))
-    const decoded=await ctx.decodeAudioData(bytes.buffer)
-    if(decoded.duration>=2&&decoded.duration<=11&&decoded.getChannelData(0).some(x=>Math.abs(x)>0.01))return decoded
-  }).catch(()=>null)
-  return {ctx,buffer,close(){if(ctx.state!=='closed')void ctx.close().catch(()=>{})}}
-}
 function welcome(v){
-  if(!v.office||!v.ready||v!==live||v.greeted||v.blocked||v.closing||v.disconnected)return
-  v.greeted=true
-  const text=window.officeTalk.greeting
-  v.intro={text}
-  const finish=failed=>{
-    if(live!==v||!v.intro)return
-    clearTimeout(v.introTimer)
-    const speech=v.intro.speech
-    v.intro=null
-    if(failed&&speech)speechSynthesis.cancel()
-    v.introBlocked=false
-    v.player?.close()
-    if(failed)v.toast('Не удалось воспроизвести приветствие. Можно говорить.')
+  if(!v.player)return v.toast('В этом браузере приветствие недоступно.')
+  v.intro={text:window.officeTalk.greeting}
+  v.player.play(state=>{
+    v.introBlocked=state==='blocked'
+    v.intro.started=!v.introBlocked
     draw(v)
-  }
-  const timeout=ms=>{
-    clearTimeout(v.introTimer)
-    v.introTimer=setTimeout(()=>finish(true),ms)
-  }
-  timeout(8000)
-  draw(v)
-  void Promise.resolve(v.player?.buffer).then(buffer=>{
-    if(v!==live||!v.intro)return
-    if(!buffer){
-      const u=v.intro.speech=new SpeechSynthesisUtterance(text)
-      u.lang='ru-RU'
-      u.onstart=()=>{if(v===live&&v.intro){v.intro.started=true;draw(v)}}
-      u.onend=()=>finish(false)
-      u.onerror=()=>finish(true)
-      timeout(12000)
-      speechSynthesis.speak(u)
-      return
-    }
-    const {ctx}=v.player
-    const source=ctx.createBufferSource()
-    source.buffer=buffer
-    source.connect(ctx.destination)
-    source.onended=()=>finish(false)
-    const play=()=>{
-      if(v!==live||!v.intro||v.intro.started||ctx.state!=='running')return
-      v.intro.started=true
-      v.introBlocked=false
-      timeout(12000)
-      source.start()
-      draw(v)
-    }
-    if(ctx.state==='running')play()
-    else{
-      v.introBlocked=true
-      v.intro.unlock=()=>ctx.resume().then(play).catch(()=>{})
-      v.intro.unlock()
-      draw(v)
-    }
-  }).catch(()=>finish(true))
+  },failed=>{
+    v.intro=null
+    v.introBlocked=false
+    if(failed)v.toast('Не удалось воспроизвести приветствие.')
+    draw(v)
+  })
 }
 async function sound(v){
   try{await v.audio.play();v.blocked=false}catch{v.blocked=true}
-  welcome(v)
   draw(v)
 }
 // Use the WebRTC receiver for speech, never play transcript deltas through TTS.
@@ -284,7 +219,6 @@ function listen(v){
     v.disconnected=disconnected?v.disconnected||Date.now():0
     if(!v.ready&&channel.readyState==='open'&&pc.remoteDescription&&
        (pc.connectionState==='connected'||['connected','completed'].includes(pc.iceConnectionState)))v.ready=Date.now()
-    welcome(v)
     draw(v)
   }
   channel.onopen=pc.onconnectionstatechange=pc.oniceconnectionstatechange=check
@@ -367,6 +301,7 @@ async function connect({s,office,player,toast,name,title,route,params,send,mount
   changed($('call-title'),title)
   refresh()
   show(v)
+  if(office)welcome(v)
   void keepAwake(v)
   v.timer=setInterval(()=>tick(v),300)
   try{
@@ -376,6 +311,7 @@ async function connect({s,office,player,toast,name,title,route,params,send,mount
     v.stream=stream
     v.mic=stream.getAudioTracks()[0]
     v.mic.enabled=false
+    v.player?.unlock()
     v.mic.onended=()=>{if(live===v)stop('Микрофон отключён. Звонок завершён.')}
     const pc=v.pc=new RTCPeerConnection({iceServers:[]})
     pc.addTrack(v.mic,stream)
@@ -421,7 +357,7 @@ action.onclick=()=>{
   if(!live)return
   if(live.s?.state?.pending?.length){fold();live.s.openQuestion()}
   else if(live.blocked||live.introBlocked){
-    if(live.introBlocked)void live.intro.unlock()
+    if(live.introBlocked)live.player.unlock()
     if(live.blocked)void sound(live)
   }
   else if(live.office&&live.report?.review&&live.reviewed!==live.report.review){
@@ -439,7 +375,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
 window.addEventListener('pagehide',()=>stop())
 window.addEventListener('offline',()=>stop('Нет сети. Звонок завершён.'))
 $('handoff-desk').addEventListener('hd-active',e=>{if(live?.s&&live.s.i!==e.detail)stop('Звонок завершён при переходе в другой чат.')})
-window.harborCall={wire,update,stop,supported,officeCall,prepareWelcome,
+window.harborCall={wire,update,stop,supported,officeCall,
   leaving(s){if(live?.s===s)stop()},
   owns(office){return !!office&&live?.office===office},
   get active(){return !!live}}

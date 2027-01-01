@@ -12,6 +12,7 @@
 !ui/app.js
 !ui/style.css
 !lib/**/*.js
+!lib/welcome.wav
 !lib/ws/LICENSE
 !lib/pushBundle.LICENSE
 !scripts/access.ps1

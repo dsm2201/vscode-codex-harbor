@@ -5,12 +5,84 @@
   const greeting='Привет! Я Харбор, твой помощник и координатор специалистов. Чем могу помочь?'
   const words=s=>s.toLowerCase().replace(/ё/g,'е').replace(/[.,!…]+/gu,' ').trim().replace(/\s+/g,' ')
   const hang=s=>!s.includes('?')&&/^(?:(?:хара?бор|harbou?r) )?(?:(?:завершить|заверши|закончить|закончи) (?:разговор|вызов|звонок)|продолжай без меня|положи трубку|отключись)$/.test(words(s))
+  // One fixed recording per page. Start fetching before the user dials.
+  let recording
+  function preload(rpc){
+    if(!recording)recording=Promise.resolve().then(()=>rpc({op:'welcomeAudio'})).then(({wav})=>{
+      if(!wav||wav.length>900000)throw Error('Missing recording')
+      return Uint8Array.from(atob(wav),c=>c.charCodeAt(0))
+    }).catch(()=>{recording=null;return null})
+    return recording
+  }
+  function prepareWelcome(rpc){
+    let ctx,source,timer,closed=false,started=false
+    const close=()=>{
+      if(closed)return
+      closed=true
+      clearTimeout(timer)
+      if(!ctx)return
+      ctx.onstatechange=null
+      if(source&&started)source.stop()
+      void ctx.close().catch(()=>{})
+    }
+    const unlock=()=>{
+      if(ctx&&!closed&&ctx.state!=='running')void ctx.resume().catch(()=>{})
+    }
+    try{
+      ctx=new (window.AudioContext||window.webkitAudioContext)()
+      unlock()
+      const prime=ctx.createBufferSource()
+      prime.buffer=ctx.createBuffer(1,1,ctx.sampleRate)
+      prime.connect(ctx.destination)
+      prime.start()
+    }catch{close();return}
+    const buffer=preload(rpc).then(bytes=>{
+      // decodeAudioData detaches the input, so keep the cached bytes intact.
+      if(bytes&&!closed)return ctx.decodeAudioData(bytes.slice().buffer)
+    }).catch(()=>null)
+    function play(state,done){
+      const finish=failed=>{
+        if(closed)return
+        close()
+        done(failed)
+      }
+      const timeout=ms=>{
+        clearTimeout(timer)
+        timer=setTimeout(()=>finish(true),ms)
+      }
+      timeout(8000)
+      void buffer.then(audio=>{
+        if(closed)return
+        if(!audio||audio.duration<2||audio.duration>11||!audio.getChannelData(0).some(x=>Math.abs(x)>0.01))return finish(true)
+        source=ctx.createBufferSource()
+        source.buffer=audio
+        source.connect(ctx.destination)
+        source.onended=()=>finish(false)
+        const update=()=>{
+          if(closed)return
+          if(ctx.state!=='running')return state('blocked')
+          if(!started){
+            source.start()
+            started=true
+            timeout(15000)
+          }
+          state('playing')
+        }
+        ctx.onstatechange=update
+        update()
+        unlock()
+      }).catch(()=>finish(true))
+    }
+    return {play,close,unlock}
+  }
   function create({rpc,hear,info,status,refresh,ask}){
+    void preload(rpc)
     let live,brief=true,last=''
     function close(message){
       const v=live
       if(!v)return
       live=null
+      v.intro?.close()
       clearTimeout(v.restart)
       clearTimeout(v.watchdog)
       v.lock?.release().catch(()=>{})
@@ -88,15 +160,27 @@
       const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
       if(!Recognition||!window.speechSynthesis||!window.SpeechSynthesisUtterance)return info('Здесь недоступна диктовка браузера. Используй поле сообщения или прямой звонок.')
       if(window.harborCall?.active||document.hidden)return info('Сначала вернись в приложение и заверши прямой звонок.')
-      if(ask){
-        if(!await ask()||document.hidden||live)return
-      }else if(!confirm('Начать звонок оркестратору? Диктовка и озвучка могут использовать сервисы устройства. Для отправки нужно подтвердить поручение. При сворачивании приложения разговор завершится.'))return
+      const intro=prepareWelcome(rpc)
+      let accepted
+      try{
+        accepted=ask?await ask():confirm('Начать звонок оркестратору? Диктовка и озвучка могут использовать сервисы устройства. Для отправки нужно подтвердить поручение. При сворачивании приложения разговор завершится.')
+      }finally{if(!accepted||document.hidden||live)intro?.close()}
+      if(!accepted||document.hidden||live)return
       window.harborMobile?.silence()
       const v=live={Recognition,entry:rpc({op:'call'}),queue:[]}
       status('Подключаю микрофон')
       v.entry.then(refresh).catch(()=>{if(live===v)close('Не удалось открыть журнал звонка.')})
-      // Start browser speech during the tap, before the call log responds.
-      say(greeting)
+      if(intro){
+        v.speaking=v.intro=intro
+        intro.play(state=>{
+          v.blocked=state==='blocked'
+          status(v.blocked?'Включите звук':'Говорю')
+        },failed=>{
+          v.speaking=v.intro=null
+          if(failed)info('Не удалось воспроизвести приветствие.')
+          resume(v)
+        })
+      }else resume(v)
       navigator.wakeLock?.request('screen').then(lock=>{if(live===v)v.lock=lock;else void lock.release()}).catch(()=>{})
     }
     function pause(){
@@ -104,6 +188,7 @@
       if(!v)return
       v.paused=!v.paused
       if(v.paused){
+        v.intro?.close();v.intro=null
         v.speaking=null;v.queue.length=0
         v.rec?.abort();window.speechSynthesis.cancel()
         status('Микрофон выключен')
@@ -112,11 +197,13 @@
     function interrupt(){
       const v=live
       if(!v?.speaking)return
+      if(v.intro&&v.blocked)return v.intro.unlock()
+      v.intro?.close();v.intro=null
       v.speaking=null;v.queue.length=0
       window.speechSynthesis.cancel()
       resume(v)
     }
     return {start,say,close,pause,interrupt,get active(){return !!live}}
   }
-  window.officeTalk={create,hang,greeting}
+  window.officeTalk={create,hang,greeting,prepareWelcome}
 })()

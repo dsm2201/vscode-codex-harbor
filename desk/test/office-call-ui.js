@@ -4,6 +4,8 @@ const assert=require('node:assert/strict')
 module.exports=async({run,click,press,until,shot,output,pause,resize,count,expect,finish})=>{
   const {OfficeVoice}=require('../../lib/officeVoice')
   const original=OfficeVoice.prototype.start
+  let allowConnection
+  const connection=new Promise(resolve=>{allowConnection=resolve})
   let emit,starts=0,stops=0,speech=0
   const heard=[]
   OfficeVoice.prototype.start=function(p){
@@ -19,6 +21,7 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
           sandbox:{type:'readOnly',networkAccess:false},approvalPolicy:'untrusted'}
         if(method==='thread/realtime/start'){
           starts++
+          await connection
           emit('sdp',{sdp:'office-answer'});emit('started',{version:'v3'})
           return {}
         }
@@ -43,7 +46,7 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
           const meter=this.context.createAnalyser()
           this.connect(meter)
           const samples=new Float32Array(meter.fftSize)
-          const item={mic:testTrack.enabled,seconds:this.buffer.duration,peak:0}
+          const item={mic:!!window.testTrack?.enabled,seconds:this.buffer.duration,peak:0}
           welcomes.push(item)
           const timer=setInterval(()=>{
             meter.getFloatTimeDomainData(samples)
@@ -55,13 +58,21 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
       }
     }.toString()+')()')
     const dial='[...document.querySelectorAll("#body button")].find(b=>b.textContent==="Позвонить").click()'
+    await run('window.confirm=()=>false')
+    await run(dial,true)
+    await pause(180)
+    assert.ok(await run('!welcomes.length&&!harborCall.active'))
+    await run('window.confirm=()=>true')
     await run(dial,true)
     assert.ok(await until('welcomes.length===1',10000),await run('[document.querySelector("#call").innerText,synthCalls]'))
-    await run('testPeer.channel.onopen();testPeer.onconnectionstatechange()')
     assert.ok(await until('welcomes[0].peak>0.01',3500))
     assert.equal(await run('welcomes[0].mic||synthCalls>0'),false)
     assert.equal(await run('document.querySelector("#call-answer").textContent'),greeting)
-    console.log('Welcome audio',await run('welcomes[0]'))
+    console.log('Welcome audio before connection',await run('welcomes[0]'))
+    assert.ok(await until('!testPeer.remoteDescription&&!testTrack.enabled',2000))
+    allowConnection()
+    assert.ok(await until('!!testPeer.remoteDescription&&!testTrack.enabled',3000))
+    await run('testPeer.channel.onopen();testPeer.onconnectionstatechange()')
     assert.ok(await until('harborOffice.active&&testPeer?.remoteDescription?.sdp==="office-answer"&&testTrack.enabled',12000),
       await run('document.querySelector("#body").innerText'))
     assert.equal(await run('document.querySelector("#call-title").textContent'),'Оркестратор')
@@ -138,7 +149,7 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     }.toString()+')()')
     await press('Позвонить')
     assert.ok(await until('document.querySelector("#call-status").textContent==="Включите звук"',6000))
-    assert.ok(await run('welcomes.length===1&&!testTrack.enabled&&!document.querySelector("#call-action").hidden'))
+    assert.ok(await until('welcomes.length===1&&!testTrack.enabled&&!!testPeer.remoteDescription&&!document.querySelector("#call-action").hidden',4000))
     await run('window.enableSound=true;document.querySelector("#call-action").click()',true)
     assert.ok(await until('harborOffice.active&&testTrack.enabled',12000))
     assert.equal(await run('welcomes.length===2&&welcomes[1].peak>0.01&&!synthCalls'),true)
@@ -155,6 +166,7 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     console.log('Opt-in Realtime dispatch, duplicate event, automatic result and hang up passed')
     console.log('Office WebRTC, live search, graph toggle, fold, explicit proposal, no resend, hang up passed')
   }finally{
+    allowConnection()
     OfficeVoice.prototype.start=original
     await run('if(window.nativeContext)window.AudioContext=window.nativeContext')
     await run('if(window.originalStart)AudioBufferSourceNode.prototype.start=window.originalStart')

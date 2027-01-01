@@ -43,7 +43,9 @@
       record.textContent=s
       mic.textContent=s?'Завершить':'Позвонить'
       mic.className=s?'of-danger':'of-accent'
-      pause.hidden=!s;interrupt.hidden=s!=='Говорю'
+      pause.hidden=!s
+      interrupt.hidden=s!=='Говорю'&&s!=='Включите звук'
+      interrupt.textContent=s==='Включите звук'?'Включить звук':'Перебить'
       if(!s)clearReview()
     }}):null
     pause.hidden=interrupt.hidden=true
@@ -163,7 +165,7 @@
       if(calls.active)return notice('Завершите предыдущий звонок.')
       if(draft||busy)return notice('Проверьте или отмените текущее поручение.')
       // iOS needs the audio context activated in the tap, before any RPC.
-      const audio=calls.prepareWelcome(rpc)
+      const audio=window.officeTalk.prepareWelcome(rpc)
       try{
         if(page!=='chat')show('chat')
         await entering
