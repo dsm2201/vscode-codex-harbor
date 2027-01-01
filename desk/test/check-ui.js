@@ -28,7 +28,13 @@ async function resize(width,dark=false,height=880){
 async function shot(name,width,h){
  const frame=await send('Page.captureScreenshot',{format:'png',clip:{x:0,y:0,width,height:h,scale:1},captureBeyondViewport:true});fs.writeFileSync(name+'.png',Buffer.from(frame.data,'base64'));
 }
-const timer=setTimeout(()=>{processChrome.kill();process.exitCode=2},55000);
+// Both manual and automatic calls wait for several real polling intervals.
+// If the browser dies, pending CDP promises can otherwise leave the mock server alive.
+const timer=setTimeout(()=>{
+ console.error('Browser fixture timed out')
+ processChrome.kill()
+ process.exit(2)
+},120000);
 (async()=>{
  const {targetId}=await send('Target.createTarget',{url:'about:blank'});ses=(await send('Target.attachToTarget',{targetId,flatten:true})).sessionId;
  await send('Page.enable');await send('Runtime.enable');

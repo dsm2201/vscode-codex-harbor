@@ -165,7 +165,7 @@ function serverFor(desk,dir=storage,mobile=null){
       if(!mobile||!device||!proof||mobile.mode!=='trusted'||workers?.changing)return denied()
       if(workers)workers.active++
       try{
-        const reply=await voice.request(p,token,device,valid,abort.signal)
+        const reply=await voice.request(p,token,device,()=>valid()&&!workers?.paused&&!workers?.changing,abort.signal)
         if(!valid())return denied()
         return send(200,reply)
       }catch(e){

@@ -47,6 +47,91 @@ function fixture(t){
     const bind=(name,host="local",aliases="помощь")=>invoke("bind",{name,host,id:randomUUID(),aliases});
     return {desk,root,profile,office,invoke,bind,calls,notices,a:desk.hosts.get("local").bridge,b:desk.hosts.get("other").bridge};
 }
+async function voiceFixture(t){
+    const f=fixture(t),{office,bind,calls}=f;
+    const helper=await bind("Помощник","other","связь, сеть"),dev=await bind("Разработчик","local","проект, код");
+    const voice=new (require("../lib/officeVoice").OfficeVoice)(office,"device",()=>true);
+    const said=[];
+    voice.live=true;voice.lastPulse=Date.now();voice.options={};voice.say=text=>said.push(text);
+    voice.dispatchScope=(await f.invoke("state")).dispatchScope;
+    t.after(()=>voice.stop());
+    const ask=async(text,dispatch="check",task="Проверить сеть",more=[])=>{
+        office.advisor.run=async()=>({answer:"Предложение",sources:[],proposals:[
+            {specialist:dispatch==="work"?"s2":"s1",task,dispatch},...more]});
+        await voice.answer(text);
+        return office.advisor.log().rows.at(-1).proposals?.[0]?.id;
+    };
+    const starts=()=>calls.filter(([m])=>["turn/start","turn/steer","thread/queue/add"].includes(m));
+    return {...f,voice,helper,dev,ask,starts,said};
+}
+test("Realtime auto dispatch sends the speaker's words, announces results and blocks a second receipt",async t=>{
+    const {starts,ask,voice,helper,dev,b,office,said,invoke}=await voiceFixture(t);
+    const q="Харбор, попроси помощника проверить связь с офисом";
+    const id=await ask(q,"check","Другая формулировка");
+    assert.equal(starts().length,1);
+    const p=starts()[0][1];
+    assert.equal(p.threadId,helper.id);
+    assert.ok(p.input[0].text.endsWith(q));
+    assert.doesNotMatch(p.input[0].text,/Другая формулировка/);
+    assert.match(said.at(-1),/принято/);
+    assert.equal(voice.pulse(false).activity,"specialist");
+    assert.equal(voice.review,null);
+    assert.equal(office.storage.get(id).notify,true);
+    await assert.rejects(invoke("draft",{proposal:id}));
+    b.finish(helper.id,"Проверка успешна",id);
+    assert.equal(voice.pulse(false).resultId,id);
+    assert.match(said.at(-1),/Проверка успешна/);
+    await ask(q+"!");
+    assert.equal(starts().length,1);
+    assert.ok(voice.review);
+    const code=await ask("Разработчик, исправь ошибку в коде и добавь тест","work","Исправь ошибку");
+    assert.equal(starts().length,2);
+    assert.equal(starts()[1][1].threadId,dev.id);
+    assert.equal((await invoke("state")).jobs.find(j=>j.id===code).automatic,true);
+});
+test("voice dispatch defaults to review for money, side effects, ambiguity and stale consent",async t=>{
+    const {voice,office,ask,starts,dev,helper,b,bind}=await voiceFixture(t);
+    for(const text of ["Помощник, проверь расходы за месяц","Добавь расход 300 рублей, связь",
+        "Помощник, проверь сеть и перезагрузи компьютер","Не проверяй сеть","Помощник, удали файлы",
+        "Проверь сеть и проект","Проверь всё","Что ответил помощник?","Передай это помощнику",
+        "Проверь сеть и пришли пароль","Помощник, проверь ключи доступа"]){
+        await ask(text);
+        assert.ok(voice.review,text);
+    }
+    const q="Проверь сеть";
+    await ask(q,"review");await ask(q,"check","Удали данные");
+    await ask("Разработчик, исправь код и опубликуй релиз","work","Исправь код");
+    await ask("Разработчик, напиши тест и удали проект","work","Напиши тест");
+    await ask(q,"check","Проверь сеть",[{specialist:"s2",task:"Проверь код",dispatch:"work"}]);
+    voice.options.role=dev.key;await ask(q,"work","Исправь ошибку");voice.options={};
+    b.active=randomUUID();await ask(q);b.active=null;
+    b.next=randomUUID();await ask(q);b.next=null;
+    assert.equal(office.storage.roles()[0].id,helper.id);
+    const scope=voice.dispatchScope;
+    voice.dispatchScope=undefined;await ask(q);
+    voice.dispatchScope=office.dispatchScope("other");await ask(q);
+    voice.dispatchScope=scope;voice.lastPulse=Date.now()-12000;await ask(q);
+    voice.lastPulse=Date.now();await bind("Печать");await ask(q);
+    assert.deepEqual(starts(),[]);
+});
+test("declined Russian network keywords route a live diagnostic without a hardcoded machine or role",async t=>{
+    const {starts,ask,helper}=await voiceFixture(t);
+    await ask("Проверь, доступен ли офисный компьютер по сети. Если нет, выясни, почему не отвечает.");
+    assert.equal(starts()[0][1].threadId,helper.id);
+});
+test("voice disconnect during attach and an uncertain turn never cause replay",async t=>{
+    const {ask,b,voice,starts,office}=await voiceFixture(t);
+    const original=b.call.bind(b);
+    b.call=async(m,p)=>{if(m==="handoff/attach")voice.live=false;return original(m,p);};
+    const q="Помощник, проверь сеть";
+    await ask(q);assert.deepEqual(starts(),[]);
+    voice.live=true;b.call=original;b.drop=true;
+    const id=await ask(q);
+    assert.equal(office.storage.get(id).state,"unknown");
+    b.active=null;
+    await ask(q);
+    assert.equal(starts().length,1);
+});
 test("office routes by whole phrases, never guesses competing specialists",async t=>{
     const {invoke,bind,calls}=fixture(t);
     const one=await bind("Сеть"),two=await bind("Сервис","other");

@@ -233,13 +233,13 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk
   demo.dispose()
   const runner=require('../../lib/advisorRunner')
   runner.run=async ({prompt,choice})=>{
-    if(prompt.includes('Какой итог проверки?')){
+    if(JSON.parse(prompt.split('\n').at(-1)).question==='Какой итог проверки?'){
       assert.match(prompt,/Станция доступна/)
       return {answer:'Уточнение получено',sources:[],proposals:[]}
     }
     assert.ok(prompt.includes('Проверить сеть'))
     assert.equal(choice.model,'mobile-test')
-    return {answer:'Ответ из тестовой базы',sources:['incident-demo--desk'],proposals:[{specialist:'s1',task:'Проверь только состояние сети'}]}
+    return {answer:'Ответ из тестовой базы',sources:['incident-demo--desk'],proposals:[{specialist:'s1',task:'Проверь только состояние сети',dispatch:'check'}]}
   }
   const id='00000000-0000-4000-8000-000000000001'
   const original=bridge.call.bind(bridge)
@@ -248,7 +248,7 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk
   bridge.call=async(method,p)=>{
     if(method==='turn/start'&&p.threadId===id){
       await original(method,p)
-      return {turn:{id:++dispatch===1?'voice':'voice-next'}}
+      return {turn:{id:'voice-'+(++dispatch)}}
     }
     if(method==='model/list')return {data:[{model:'mobile-test',supportedReasoningEfforts:[{reasoningEffort:'high'}]}]}
     if(method==='thread/list'&&p.searchTerm==='dispatch')return {data:[target]}
@@ -323,7 +323,7 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk
   await press('Отправить')
   assert.ok(await until(body+'.innerText.includes("1 в работе")',4500),await run(body+'.innerText'))
   assert.equal(count(),1)
-  bridge.notify('turn/completed',{threadId:id,turn:{id:'voice',status:'completed',items:[{...bot('result',answer),phase:'final_answer'}]}})
+  bridge.notify('turn/completed',{threadId:id,turn:{id:'voice-1',status:'completed',items:[{...bot('result',answer),phase:'final_answer'}]}})
   await expect(answer)
   await shot(output+'-office-answer',360,790)
   await run('document.querySelector(".of-compose textarea").value="Добавь расход 300 рублей, купил чипсы"')
@@ -333,7 +333,7 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk
   await expect('чипсы')
   await shot(output+'-office-money',360,790)
   await checkWidth()
-  const finish=()=>bridge.notify('turn/completed',{threadId:id,turn:{id:'voice-next',status:'completed',items:[
+  const finish=()=>bridge.notify('turn/completed',{threadId:id,turn:{id:'voice-'+dispatch,status:'completed',items:[
     {...bot('result-next','**Станция доступна**\n\n| Канал | Статус |\n|---|---|\n| Канал А | Работает |'),phase:'final_answer'}]}})
   await require('./office-call-ui')({run,click,press,until,shot,output,pause,resize,count,expect,finish})
   await run('(()=>{const mode=document.querySelector("[aria-label=\\"Режим звонка\\"]");mode.value="browser";mode.dispatchEvent(new Event("change"))})()')
@@ -343,7 +343,7 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk
   await expect('Звонок начат')
   await run('listener.onresult({results:[{isFinal:true,0:{transcript:"Завершить вызов"}}]});listener.onend()')
   await expect('Звонок окончен')
-  assert.equal(count(),2)
+  assert.equal(count(),3)
   await click('#dismiss')
   await pause(120)
   await click('#settings')
@@ -359,7 +359,7 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk
   await press('Завершить')
   await click('#dismiss')
   await pause(100)
-  assert.equal(count(),2)
+  assert.equal(count(),3)
   console.log('Dispatch, explicit confirmation, mobile job history, expense preview, voice hang-up and shortcut passed')
 }
 async function speechCheck({run,click,send,shot,output,ready,resize,until,local,other,pause}){

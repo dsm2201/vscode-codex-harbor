@@ -16,9 +16,11 @@
     const context=node('div','of-chat-context')
     controls.append(context)
     const current=()=>rows.at(-1)
+    let autoSend=false
+    function dispatch(on){autoSend=on;title()}
     function title(){
       const pref=chooser.read()
-      more.querySelector('summary').textContent=[pref.auto?window.harborKnowledge.captions[pref.auto]:pref.model,pref.effort,use.checked?'Знания':null].filter(Boolean).join(' · ')
+      more.querySelector('summary').textContent=[pref.auto?window.harborKnowledge.captions[pref.auto]:pref.model,pref.effort,use.checked?'Знания':null,autoSend?'Автоотправка':null].filter(Boolean).join(' · ')
     }
     function status(){
       const item=current()
@@ -100,7 +102,7 @@
             const specialist=get().roles.find(r=>r.key===tip.role)
             const job=jobs.find(j=>j.id===tip.id)
             const proposal=node('section','of-card of-proposal')
-            proposal.append(node('strong','',tip.name+(specialist?' · '+hostName(specialist.host):'')),node('p','',tip.task))
+            proposal.append(node('strong','',tip.name+(specialist?' · '+hostName(specialist.host):'')),node('p','',job?.automatic?'Автоотправка · '+row.question:tip.task))
             if(job){
               const status=job.state==='done'?'Ответ получен':h.states[job.state]
               proposal.append(node('strong','of-result',status))
@@ -204,7 +206,7 @@
       show('chat')
       notice(row?.proposals?.length?'Выберите поручение в диалоге.':'Откройте актуальный диалог и проверьте поручение.')
     }
-    return {controls,read,enter,leave,ask,discussJob,render,status,voice,voiceOptions,reviewVoice,more}
+    return {controls,read,enter,leave,ask,discussJob,render,status,voice,voiceOptions,reviewVoice,more,dispatch}
   }
   window.harborDialogue={create}
 })()

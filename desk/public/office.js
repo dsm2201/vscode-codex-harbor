@@ -100,7 +100,14 @@
         return request(tip.task,tip.role,()=>alive,tip.id)
       }})
     const calls=phone&&voice&&window.harborCall
-    const mode=node('select')
+    const mode=node('select'),automatic=node('input')
+    automatic.type='checkbox'
+    automatic.setAttribute('aria-label','Автоотправка в звонке')
+    const dispatchKey=()=> 'hd.voiceDispatch.'+model.dispatchScope
+    function updateMode(){
+      automatic.disabled=mode.disabled||mode.value!=='realtime'||!model.dispatchScope||!model.roles.length
+      dialogue.dispatch(automatic.checked&&mode.value==='realtime')
+    }
     let entering
     if(calls){
       mode.setAttribute('aria-label','Режим звонка')
@@ -111,8 +118,18 @@
         mode.value='browser'
         mode.options[0].disabled=true
       }
-      mode.onchange=()=>{try{localStorage.setItem('hd.officeVoice.v1',mode.value)}catch{}}
-      dialogue.more.append(label('Режим звонка',mode))
+      mode.onchange=()=>{updateMode();try{localStorage.setItem('hd.officeVoice.v1',mode.value)}catch{}}
+      const autoLabel=label('Автоотправка в звонке',automatic)
+      autoLabel.className='of-bell'
+      automatic.onchange=()=>{
+        if(automatic.checked&&!confirm('Разрешить автоотправку с этого устройства в звонках Realtime?\n\nПроверки и рабочие задачи, включая правки кода, сразу попадут в чат специалиста с его правами. Финансы и опасные действия требуют проверки. Распознавание речи и оценка риска могут ошибаться.'))automatic.checked=false
+        try{localStorage.setItem(dispatchKey(),automatic.checked?'on':'off')}
+        catch{notice('Выбор действует только до закрытия панели.')}
+        updateMode()
+      }
+      updateMode()
+      dialogue.more.append(label('Режим звонка',mode),autoLabel,
+        node('small','','Realtime · проверки и работа с кодом. Финансы и опасные действия подтверждаются вручную. После изменения карточек включите заново.'))
     }
     const conversation={
       send:voice,toast:notice,
@@ -127,6 +144,7 @@
       },
       mount:bar=>{
         mode.disabled=true
+        updateMode()
         mic.textContent='К звонку'
         head.after(bar)
       },
@@ -134,6 +152,7 @@
       ended:()=>{
         mic.textContent='Позвонить'
         mode.disabled=false
+        updateMode()
         if(alive)void refresh().catch(()=>{})
       }
     }
@@ -147,7 +166,9 @@
       await entering
       if(!alive||document.hidden||!active('chat')||calls.active||talk.active)return
       notice('')
-      return calls.officeCall(conversation,dialogue.voiceOptions())
+      const params=dialogue.voiceOptions()
+      if(!params.job&&automatic.checked&&!automatic.disabled)params.dispatchScope=model.dispatchScope
+      return calls.officeCall(conversation,params)
     }
     const receivers=box(role,bell,dialogue.controls)
     composer.append(review,receivers,line,box(record,pause,interrupt,submit))
@@ -203,6 +224,7 @@
         item.dataset.job=job.id
         badge.dataset.state=job.state
         const title=box(node('strong','',job.name),badge)
+        if(job.automatic)title.append(node('small','','Автоотправка'))
         item.append(title,node('small','',(job.host?hostName(job.host)+' · ':'')+time(job.at)),node('p','of-user',job.text))
         if(job.selection)item.append(node('small','',job.selection.model+' · '+job.selection.effort+' · '+job.selection.reason))
         if(job.answer||job.activity)item.append(response(job.answer||job.activity))
@@ -230,6 +252,11 @@
         if(!alive)return
         const rolesChanged=JSON.stringify(data.roles)!==JSON.stringify(previous?.roles)
         model=data
+        if(calls&&data.dispatchScope!==previous?.dispatchScope){
+          automatic.checked=false
+          try{automatic.checked=!!data.dispatchScope&&localStorage.getItem(dispatchKey())==='on'}catch{}
+          updateMode()
+        }
         if(rolesChanged)options(role,data.roles.map(r=>[r.name,r.key]),page==='chat'?'Все специалисты':'Автовыбор')
         where.textContent=data.jobs.filter(pending).length+' в работе'
         const spoken=new Set()
