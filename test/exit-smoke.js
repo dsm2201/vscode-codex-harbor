@@ -38,7 +38,7 @@ async function main(){
     const cs=path.join(root,"tray.cs");
     fs.writeFileSync(cs,stub);
     execFileSync(path.join(process.env.SystemRoot,"Microsoft.NET","Framework64","v4.0.30319","csc.exe"),
-        ["/nologo","/target:winexe","/codepage:65001","/out:"+b.tray(root),cs,
+        ["/nologo","/target:winexe","/codepage:65001","/out:"+b.tray(root),cs,path.resolve(__dirname,"../scripts/MobileProxy.cs"),
             "/reference:System.Security.dll","/reference:Microsoft.CSharp.dll","/reference:System.Drawing.dll","/reference:System.Windows.Forms.dll"],
         {windowsHide:true});
     fs.writeFileSync(path.join(user,"User","settings.json"),JSON.stringify({"update.mode":"none","extensions.autoCheckUpdates":false,

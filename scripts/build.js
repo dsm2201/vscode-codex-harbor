@@ -18,7 +18,7 @@ execFileSync(path.join(process.env.SystemRoot,"Microsoft.NET","Framework64","v4.
 for(const name of ["HandoffRelay","HandoffDesktop","HandoffView","WindowDock","SnapshotHost","HarborTray"]){
     execFileSync(path.join(process.env.SystemRoot,"Microsoft.NET","Framework64","v4.0.30319","csc.exe"),
         ["/nologo","/optimize+","/target:"+(name==="HandoffRelay"?"exe":"winexe"),"/out:assets\\"+name+".exe","scripts\\"+name+".cs",
-            ...(name==="WindowDock"?["scripts\\DeskFit.cs"]:[]),"/reference:System.Management.dll",...(name==="HarborTray"?["/reference:System.Security.dll","/reference:Microsoft.CSharp.dll"]:[]),...(name==="HandoffRelay"?["scripts\\SessionWatch.cs"]:["HandoffView","WindowDock","HarborTray"].includes(name)?["/reference:System.Drawing.dll","/reference:System.Windows.Forms.dll","/codepage:65001"]:[])],opts);
+            ...(name==="WindowDock"?["scripts\\DeskFit.cs"]:[]),"/reference:System.Management.dll",...(name==="HarborTray"?["scripts\\MobileProxy.cs","/reference:System.Security.dll","/reference:Microsoft.CSharp.dll"]:[]),...(name==="HandoffRelay"?["scripts\\SessionWatch.cs"]:["HandoffView","WindowDock","HarborTray"].includes(name)?["/reference:System.Drawing.dll","/reference:System.Windows.Forms.dll","/codepage:65001"]:[])],opts);
 }
 for(const f of ["Preview.cmd","Preview.ps1"])fs.writeFileSync(path.join(cwd,"release",f),fs.readFileSync(path.join(cwd,"scripts",f),"utf8").replaceAll("@version@",require("../package.json").version));
 execFileSync(process.execPath,[vsce,"package","--no-dependencies","--allow-missing-repository","--skip-license","--out","release/codex-handoff-"+require("../package.json").version+".vsix"],opts);

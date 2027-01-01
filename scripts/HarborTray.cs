@@ -124,6 +124,8 @@ class HarborTray : ApplicationContext {
     [STAThread] static int Main(string[] args) {
         try {
             if(args.Length==1&&args[0]!="replace") {
+                if(args[0]=="proxy-watch"||args[0]=="proxy-check"||args[0]=="proxy-add")
+                    return MobileProxy.Run(args[0]);
                 if(args[0]=="seal"||args[0]=="open"){
                     var input=Convert.FromBase64String(Console.In.ReadToEnd());
                     var bytes=args[0]=="seal"?ProtectedData.Protect(input,null,DataProtectionScope.CurrentUser):

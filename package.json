@@ -3,7 +3,7 @@
   "displayName": "Codex Harbor",
   "description": "Accounts, chat history, project skills and multi-PC workspaces for Codex in VS Code on Windows x64.",
   "publisher": "dsm2201",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "author": "dsm2201",
   "repository": {
     "type": "git",
@@ -237,6 +237,12 @@
         "category": "Codex Harbor",
         "title": "Проекты и восстановление",
         "icon": "$(repo)"
+      },
+      {
+        "command": "codexHarbor.mobileProxy",
+        "category": "Codex Harbor",
+        "title": "%mobileProxy%",
+        "enablement": "isWindows && isWorkspaceTrusted"
       },
       {
         "command": "codexHandoff.mobile",

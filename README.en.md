@@ -54,6 +54,14 @@ Background access stays pinned to the original Codex profile and routes. The des
 
 Save named chat groups from the desktop picker or the mobile Tabs menu. Layouts are local to the editor workspace or browser. Use Exchange files with the active chat or Tabs → Files on a trusted device. The separate chat folder on the host is shared with trusted devices, never with guest sessions. Use a new file name, up to 16 MiB per file and 64 MiB per chat. Refresh after an interruption. Remove copies on the host when finished. File transfer alone sends no chat message.
 
+### When a Windows proxy prevents access to mobile Harbor
+
+On the Windows PC where you use the browser, open the phone menu or run **Codex Harbor → Manage the Windows proxy exception for mobile Harbor** from the Command Palette. Select the computer running the mobile server in your tailnet and confirm its exact address.
+
+This is off by default and local to the current Windows user and PC. While a trusted Harbor window or the existing mobile background server is running here, Harbor checks on startup and after proxy changes. Before appending a missing exception, it verifies both Tailscale device identities and the MagicDNS name. Only the chosen HTTPS host on port 18443 is added. Applications using these Windows proxy settings can then reach it directly over Tailscale. No new service, startup task or access grant is created.
+
+Use the same menu to check now, change the server or turn recovery off. Existing rules stay in Windows. To remove an exception, turn recovery off first, then remove the entry from the manual proxy settings. Harbor skips automatic configuration, PAC and policy restrictions.
+
 ## Orchestrator
 
 In VS Code open Chats → Orchestrator, or use the anchor in a trusted mobile browser. Direct chat remains available. Register an existing chat by computer, give it a short name and add comma-separated phrases. An explicit selection takes precedence over names and then whole phrases. Resolve ambiguous matches yourself. Review the destination and message before dispatch. Specialists work in their own chats and retain their existing permissions. Opening a tab in an already running Harbor window on the destination is optional.

@@ -46,6 +46,7 @@ function fixture({root,report,done,workspace,skills,catalog}){
             const ext=vs.extensions.getExtension("dsm2201.codex-handoff");
             if(!ext||!ctx.globalStorageUri.fsPath.toLowerCase().startsWith(root.toLowerCase())||require("os").homedir().toLowerCase()!==root.toLowerCase())throw Error("isolation");
             await ext.activate();
+            if(!(await commands.getCommands()).includes("codexHarbor.mobileProxy"))throw Error("Missing mobile proxy settings");
             await run("workbench.action.closeSidebar"); await run("workbench.action.closeAuxiliaryBar");
             await run("workbench.action.closeAllEditors");
             const steps=["codexHarbor.open","codexHarbor.profiles","codexHarbor.skills","codexHandoff.health","codexHandoff.setup","codexHarbor.updates","codexHarbor.open"];

@@ -3,6 +3,7 @@
   "screen":"View this computer's screen",
   "rdp":"Open Windows Remote Desktop",
   "mobile":"Connect or disconnect a phone",
+  "mobileProxy":"Manage the Windows proxy exception for mobile Harbor",
   "activity":"Current chat status and controls",
   "draft":"Saved draft for this chat",
   "rules":"Project command approval rules",
