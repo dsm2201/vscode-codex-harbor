@@ -28,6 +28,7 @@ function serverFor(desk,dir=storage,mobile=null){
     return office??=new Office(mobile.root,desk,j=>mobile.push?.delegated(j.client,j.host,j.threadId,j.state))
   }
   if(workers)mobile.workers=workers
+  let updates
   function revoke(id){
     if(id&&voice?.current?.device===id)voice.end()
     for(const [key,b] of bindings)if(b.id===id){sessions.delete(key);bindings.delete(key)}
@@ -136,6 +137,14 @@ function serverFor(desk,dir=storage,mobile=null){
       return send(200,{session,device:access?.id,selected:access?.selected})
     }
     if(!valid())return denied()
+    if(p.action==='updates'){
+      if(!workers?.file||!device||!proof||mobile?.mode!=='trusted'||!mobile.root||!['status','start'].includes(p.op))return denied()
+      try{
+        updates??=new (require('../lib/mobileUpdates').MobileUpdates)(workers,dir)
+        const state=p.op==='status'?await updates.read():updates.start(()=>mobile.enabled&&mobile.current(device)&&mobile.workers===workers)
+        return valid()?send(200,state):denied()
+      }catch{return send(409,{error:'Сначала завершите задачи и звонки и проверьте, что Harbor запущен.'})}
+    }
     if(p.action==='workers'){
       if(!workers?.file||!device||!proof||mobile.mode!=='trusted')return denied()
       try{
@@ -166,6 +175,7 @@ function serverFor(desk,dir=storage,mobile=null){
       }finally{workers.active--}
     }
     if(p.action==='voice'){
+      if(workers?.updating&&p.op==='start')return send(409,{error:'Дождитесь обновления компьютеров.'})
       if(!mobile||!device||!proof||mobile.mode!=='trusted'||workers?.changing)return denied()
       if(workers)workers.active++
       try{

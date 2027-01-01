@@ -208,6 +208,8 @@ Select another local NTFS volume. Harbor creates an owner and SYSTEM only direct
 
 ## Updates
 
+Install 5.5.0 or later with the cloud button on each PC once, reload the VS Code windows and reopen the phone app. For future releases, use the update button in the trusted phone settings and review the order. Harbor verifies each signed download, reloads one matching editor window per PC and waits for activation. The mobile gateway goes last. Offline, busy, already current or unsaved windows are skipped. Uncertain activation stops the sequence. Reopen the app after the gateway updates to check the results.
+
 After installing a release, run **Developer: Reload Window** or reopen VS Code on each updated PC. The Updates page displays the local background version when a process is registered for the selected profile. Idle processes may exit when all clients disconnect.
 
 Starting with 3.6.0, the window signals the current owner on activation and after an in-app installation. If Codex announces the account on startup, the candidate verifies the same identity twice before the handover. Active turns, calls, approvals and queues delay the switch. If an account or open chat cannot be verified, the previous owner stays available and retries with backoff up to 15 minutes. Clients may reconnect briefly. Check history and the queue before resending an unconfirmed request.

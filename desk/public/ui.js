@@ -1125,6 +1125,46 @@ function preferences(){
       btn('Завершить процессы Harbor',e=>changeWorkers('stop',e.currentTarget,area))),
       el('small','','Остановятся свободные процессы на подключённых ПК. Вход с телефона останется доступен.'))
     body.append(area)
+    const updateArea=el('section','workers'),plan=el('small'),report=el('div','worker-report')
+    const labels={pending:'В очереди',connecting:'Подключение…',waiting:'Проверка окна…',installing:'Установка…',
+      installed:'Установлено',reload:'Проверка перед перезагрузкой…',reloading:'Перезагрузка окна…',updated:'Новое окно запущено',
+      current:'Версия актуальна',dirty:'Сохраните файлы',busy:'Есть активные задачи',closed:'Нет ответа от окна VS Code',
+      unavailable:'Нет связи',unsupported:'Обновите вручную через облачко',failed:'Обновление не удалось',changed:'Изменилась версия или профиль',
+      network:'Проверьте доступ к GitHub',rate:'Лимит GitHub, попробуйте позже',invalid:'Выпуск не прошёл проверку',expired:'Время истекло',
+      interrupted:'Обновление прервано',verify:'Проверяю запуск…',unconfirmed:'Нет подтверждения, проверьте окно',skipped:'Пропущено'}
+    let order='',pending=false
+    const updateButton=btn('Обновить плагин на всех доступных ПК и перезагрузить окна',()=>{
+      if(pending||!order||!confirm('Обновить Codex Harbor по очереди?\n\n'+order+'\n\nНа каждом ПК перезагрузится окно VS Code. Сохраните работу. После обновления сервера заново откройте приложение.'))return
+      void refreshUpdates('start')
+    })
+    updateButton.disabled=true
+    updateButton.style.whiteSpace='normal'
+    updateButton.style.height='auto'
+    report.setAttribute('aria-live','polite')
+    updateArea.append(updateButton,plan,report)
+    body.append(updateArea)
+    async function refreshUpdates(op){
+      if(!active()||pending)return
+      pending=true
+      updateButton.disabled=true
+      try{
+        const data=await call('updates',{op},undefined,false)
+        if(!active())return
+        order=data.rows.map(r=>r.name).join(' → ')
+        plan.textContent=order+(data.target?' · '+data.target:'')
+        report.replaceChildren()
+        if(data.error)report.append(el('div','',labels[data.error]||'Не удалось проверить выпуск'))
+        for(const item of data.rows)if(item.state!=='ready')
+          report.append(el('div','',item.name+' · '+(labels[item.state]||'Проверяю…')+(item.version?' · '+item.version:'')))
+        if(data.running||data.rows.some(r=>r.state==='verify'))setTimeout(()=>refreshUpdates('status'),2500)
+        else updateButton.disabled=!order
+      }catch(e){
+        if(!active())return
+        report.textContent=op==='start'?e.message:'Сервер недоступен. После перезагрузки откройте приложение заново.'
+        if(op==='start')setTimeout(()=>refreshUpdates('status'),5000)
+      }finally{pending=false}
+    }
+    void refreshUpdates('status')
   }
   if(!mobile||device)body.append(row(btn('Рабочие места',places)))
   if(mobile)body.append(row(btn('Пока меня не было',()=>overview(slots[0],true)),btn('Вкладки VS Code',()=>overview(slots[0]))))

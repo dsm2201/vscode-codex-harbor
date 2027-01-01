@@ -90,6 +90,8 @@ test("Explicit checks do not install. Automatic updates respect opt-out and othe
     const service={latest:async()=>({version}),installRelease:async(c,root,install)=>install("trusted.vsix")};
     const panel=createUpdates(vs,context,()=>{},()=>"en",service);
     t.after(()=>context.subscriptions.forEach(d=>d.dispose()));
+    assert.equal(await panel.installTarget("0.4.1"),"changed");
+    assert.equal(calls.length,0);
     await panel.action({action:"updateAuto",enabled:false});
     assert.equal(panel.model().auto,false);
     await panel.action({action:"checkRelease"});

@@ -151,6 +151,9 @@ async function check({tls,send,run,click,resize,ready,until,shot,output,storage,
     }
     await click('#settings')
     assert.ok(await run('document.querySelector("dialog").textContent.includes("Доверенное устройство")'))
+    const update='[...document.querySelectorAll("dialog button")].find(b=>b.textContent.includes("Обновить плагин на всех доступных ПК"))'
+    assert.ok(await until(update+'?.disabled===false',5000),await run('document.querySelector("dialog").innerText'))
+    assert.ok(await run('(()=>{const old=window.confirm;let seen=false;window.confirm=s=>{seen=s.includes("→");return false};'+update+'.click();window.confirm=old;return seen})()'))
     const toggle='[...document.querySelectorAll("dialog button")].find(b=>b.textContent.includes(" уведомления"))'
     assert.ok(await until(toggle+'?.disabled===false',3500),await run('document.querySelector("dialog").textContent'))
     await shot(output+'-phone-settings',430,800)
