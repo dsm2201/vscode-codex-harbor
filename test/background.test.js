@@ -152,6 +152,12 @@ test("the staged helper round-trips a disposable device record with Windows user
     const staged=b.edition(root,b.version);
     assert.equal(typeof require(path.join(staged,"lib/standalone")).create,"function");
     assert.equal(typeof require(path.join(staged,"lib/deskHost")).location,"function");
+    const requireStage=require("node:module").createRequire(path.join(staged,"package.json"));
+    for(const piece of ["office","officeAdvisor","advisorRunner","modelPolicy","knowledgeVault","knowledgeMap","specialistCard"])
+        assert.ok(requireStage("./lib/"+piece));
+    for(const piece of ["store","preferences","knowledge","native"])assert.ok(requireStage("./skills/lib/"+piece));
+    assert.deepEqual(requireStage("./lib/knowledgeSource").sources(root),[]);
+    assert.match(requireStage("./lib/knowledgeMap").files()["main.js"],/HarborMapPlugin/);
     const vault=new b.Vault(root,b.tray(root)),key="harbor.webPush."+id;
     const value=JSON.stringify({name:"проверка",code:randomUUID()});
     await vault.store(key,value);

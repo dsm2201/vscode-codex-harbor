@@ -36,7 +36,7 @@
     const where=node('div','of-hint'),review=node('section','of-review'),role=node('select'),line=node('textarea')
     const notify=node('input'),record=node('span','of-live'),mic=button('Позвонить',()=>talk.start(),'of-accent')
     const pause=button('Микрофон',()=>talk.pause()),interrupt=button('Перебить',()=>talk.interrupt())
-    const submit=button('Далее',()=>request(line.value),'of-accent')
+    const submit=button('Далее',()=>page==='chat'?askHarbor(line.value):request(line.value),'of-accent')
     const voiceAvailable=phone||!!(window.SpeechRecognition||window.webkitSpeechRecognition)
     const talk=voiceAvailable?window.officeTalk.create({rpc,hear,info:notice,refresh,
       ask:phone?undefined:async()=>!!(await rpc({op:'voiceConsent'})).allowed,status:s=>{
@@ -55,7 +55,7 @@
       for(const [text,value] of items)select.add(new Option(text,value))
       if(items.some(([,v])=>v===old))select.value=old
     }
-    const tabs=[['jobs','Поручения'],['roles','Специалисты'],['money','Финансы']]
+    const tabs=[['chat','Диалог'],['jobs','Поручения'],['roles','Специалисты'],['knowledge','Знания'],['money','Финансы']]
     for(const [id,title] of tabs){
       const b=button(title,()=>show(id));b.dataset.page=id;switcher.append(b)
     }
@@ -67,25 +67,59 @@
     notify.type='checkbox'
     notify.checked=true
     const bell=label('Сообщить о результате',notify);bell.className='of-bell'
-    role.onchange=()=>{clearReview();follow=null;line.placeholder='Напиши поручение'}
-    line.oninput=()=>{if(draft)clearReview()}
+    role.onchange=()=>{
+      clearReview();follow=null
+      line.placeholder=page==='chat'?'Спроси Harbor или опиши задачу':'Напиши поручение'
+    }
+    const invalidate=()=>{
+      if(page==='jobs'&&(busy||draft||choices)){
+        clearReview()
+        notice('Параметры изменились. Нажмите «Далее», чтобы проверить поручение.')
+      }
+    }
+    line.oninput=notify.onchange=invalidate
     line.onkeydown=e=>{
       if(!phone&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
         e.preventDefault()
         if(!draft)submit.click()
       }
     }
-    composer.append(review,box(role,bell),line,box(record,pause,interrupt,submit))
+    const active=id=>alive&&page===id
+    const helpers={active,get:()=>model,alive:()=>alive,view,rpc,node,box,button,field,label,options,phone,notice,talk,show,line,role,hostName}
+    const knowledge=window.harborKnowledge.create(helpers)
+    const dialogue=window.harborDialogue.create({...helpers,
+      openNote:d=>show('knowledge',{text:d.title,id:d.id}),
+      preview:tip=>{
+        show('jobs')
+        follow=null;role.value=tip.role;line.value=tip.task
+        return request(tip.task,tip.role,()=>alive,tip.id)
+      }})
+    const receivers=box(role,bell,dialogue.controls)
+    composer.append(review,receivers,line,box(record,pause,interrupt,submit))
     root.classList.add('of-app')
     root.replaceChildren(head,switcher,banner,view,composer)
     function clearReview(){draft=null;choices=null;review.replaceChildren();sequence++}
-    function show(id){
+    const drafts={jobs:'',chat:''}
+    function show(id,note){
+      if(page==='jobs'||page==='chat')drafts[page]=draft?.proposal?'':line.value
+      if(page==='chat'&&page!==id)dialogue.leave()
       clearReview();notice('')
       page=id;revision=''
-      composer.hidden=id!=='jobs'
+      knowledge.reset()
+      composer.hidden=id!=='jobs'&&id!=='chat'
+      dialogue.controls.hidden=id!=='chat'
+      bell.hidden=id!=='jobs'
+      submit.textContent=id==='chat'?'Спросить':'Далее'
+      line.placeholder=id==='chat'?'Спроси Harbor или опиши задачу':'Чем заняться? Например, «Помощник, проверь связь»'
+      line.value=drafts[id]||''
+      follow=null;role.value=''
+      if(model.roles.length)options(role,model.roles.map(r=>[r.name,r.key]),id==='chat'?'Все специалисты':'Автовыбор')
       for(const b of switcher.children)b.setAttribute('aria-pressed',String(b.dataset.page===id))
       view.replaceChildren()
+      view.scrollTop=0
       if(id==='roles')rolesPage()
+      else if(id==='chat')dialogue.enter().catch(e=>notice(e.message))
+      else if(id==='knowledge')knowledge.render(note?.text,note?.id).catch(e=>notice(e.message))
       else if(id==='money')finance().catch(e=>notice(e.message))
       else drawJobs()
     }
@@ -111,6 +145,7 @@
         badge.dataset.state=job.state
         const title=box(node('strong','',job.name),badge)
         item.append(title,node('small','',(job.host?hostName(job.host)+' · ':'')+time(job.at)),node('p','of-user',job.text))
+        if(job.selection)item.append(node('small','',job.selection.model+' · '+job.selection.effort+' · '+job.selection.reason))
         if(job.answer||job.activity)item.append(node('p','of-answer',job.answer||job.activity))
         if(job.expense)item.append(button('К расходам',()=>show('money')))
         const specialist=model.roles.find(r=>r.id===job.threadId&&r.host===job.host)
@@ -122,6 +157,7 @@
               line.placeholder='Уточнение для '+specialist.name
               notice('Кому · '+specialist.name)
             })))
+          if(job.state==='done'&&job.answer&&!job.expense)item.append(button('Обсудить с Harbor',()=>{show('chat');dialogue.discussJob(job)}))
         }
         all.push(item)
       }
@@ -135,7 +171,7 @@
         if(!alive)return
         const rolesChanged=JSON.stringify(data.roles)!==JSON.stringify(previous?.roles)
         model=data
-        if(rolesChanged)options(role,data.roles.map(r=>[r.name,r.key]),'Автовыбор')
+        if(rolesChanged)options(role,data.roles.map(r=>[r.name,r.key]),page==='chat'?'Все специалисты':'Автовыбор')
         where.textContent=data.jobs.filter(pending).length+' в работе'
         const spoken=new Set()
         if(previous)for(const j of data.jobs){
@@ -147,8 +183,11 @@
             spoken.add(message)
           }
         }
+        const jobsChanged=JSON.stringify(data.jobs)!==JSON.stringify(previous?.jobs)
         previous=data
         drawJobs()
+        if(active('chat')&&(rolesChanged||jobsChanged))dialogue.render()
+        await dialogue.read()
       }
       refreshTask=update().finally(()=>refreshTask=null)
       return refreshTask
@@ -157,6 +196,16 @@
       const name=field('Имя специалиста',edit?.name)
       const tags=field('Например, сеть, связь, офис',edit?.aliases?.join(', '))
       const host=node('select'),chat=node('select'),filter=field('Поиск по чатам')
+      const description=field('С какими задачами помогает',edit?.description)
+      const boundaries=field('Что исключить или уточнить',edit?.boundaries)
+      const instructions=node('textarea')
+      instructions.value=edit?.instructions||''
+      instructions.placeholder='Например, сначала запросить диагностику без изменений'
+      instructions.rows=2;instructions.maxLength=540
+      description.maxLength=440;boundaries.maxLength=360
+      const topics=field('Темы через запятую',edit?.topics?.join(', '))
+      const hint=node('small','','Пустой список исключает заметки при выборе этого специалиста.')
+      const picker=window.harborKnowledge.picker(helpers,()=>host.value,edit?.choice,{inherit:true})
       chat.setAttribute('aria-label','Чат специалиста')
       const reveal=node('input')
       reveal.type='checkbox';reveal.checked=!!edit?.reveal
@@ -170,43 +219,62 @@
         const r=await rpc({op:'list',host:h,search:filter.value})
         if(!alive||seq!==n||h!==host.value)return
         options(chat,r.data.map(t=>[t.title+' · '+t.id.slice(-5),t.id]),'Выбери чат')
-        if(edit&&r.data.some(t=>t.id===edit.id))chat.value=edit.id
+        if(edit&&h===edit.host&&r.data.some(t=>t.id===edit.id))chat.value=edit.id
         results.replaceChildren(r.data.length?chat:node('small','','Нет совпадений. Попробуй другое название.'))
       }
-      host.onchange=filter.oninput=()=>{++seq;chat.replaceChildren();results.replaceChildren()}
+      filter.oninput=()=>{++seq;chat.replaceChildren();results.replaceChildren()}
+      host.onchange=()=>{filter.oninput();picker.reset(null)}
       const form=node('article','of-card')
+      const details=node('details','of-expertise')
+      details.open=!!edit
+      details.append(node('summary','','Условия, знания и модель'),label('Границы работы',boundaries),
+        label('Подсказка оркестратору',instructions),label('Разрешённые темы',topics),hint,node('strong','','Модель для новых поручений'),picker.root)
+      rpc({op:'knowledge',summary:true}).then(data=>{
+        if(data.topics?.length)hint.textContent='Доступно · '+data.topics.join(', ')+'. Оставьте пустым для работы без заметок.'
+      }).catch(()=>{})
       const open=label('Открывать вкладку в запущенном VS Code на ПК чата',reveal);open.className='of-bell'
-      form.append(node('h3','',edit?'Изменить специалиста':'Новый специалист'),label('Имя',name),label('Ключевые фразы через запятую',tags),label('Компьютер',host),
-        box(filter,button('Найти',search)),results,open,button('Сохранить',async()=>{
+      form.append(node('h3','',edit?'Изменить специалиста':'Новый специалист'),label('Имя',name),label('Задачи специалиста',description),label('Ключевые фразы через запятую',tags),label('Компьютер',host),
+        box(filter,button('Найти',search)),results,details,open,button('Сохранить',async()=>{
           if(!chat.value||!name.value.trim())return notice('Нужно имя и чат. Нажми «Найти».')
-          await rpc({op:'bind',host:host.value,id:chat.value,name:name.value,aliases:tags.value,reveal:reveal.checked,replace:edit?.key})
+          await rpc({op:'bind',host:host.value,id:chat.value,name:name.value,aliases:tags.value,reveal:reveal.checked,replace:edit?.key,
+            revision:edit?.revision,description:description.value,boundaries:boundaries.value,instructions:instructions.value,
+            topics:topics.value.split(',').map(t=>t.trim()).filter(Boolean),choice:picker.read()})
           await refresh();show('jobs')
         },'of-accent'))
       view.replaceChildren(form)
       for(const r of model.roles){
         const el=node('article','of-card')
         let armed=false
-        el.append(node('strong','',r.name),node('p','',hostName(r.host)+' · '+r.title),node('small','',r.aliases.join(' · ')),
+        el.append(node('strong','',r.name),node('p','',hostName(r.host)+' · '+r.title),node('p','',r.description),node('small','',r.aliases.join(' · ')),
           box(button('Изменить',()=>rolesPage(r)),button('Убрать',async()=>{
             if(!armed){armed=true;return notice('Нажми «Убрать» ещё раз, чтобы удалить привязку. История чата сохранится.')}
-            await rpc({op:'remove',key:r.key});await refresh();show('roles')
+            await rpc({op:'remove',key:r.key,revision:r.revision});await refresh();show('roles')
           })))
         view.append(el)
       }
-      if(edit)search().catch(e=>notice(e.message))
+      if(edit&&host.value===edit.host){
+        options(chat,[[edit.title+' · '+edit.id.slice(-5),edit.id]])
+        results.append(chat)
+      }
     }
-    async function request(text,forced,still=()=>true){
+    async function askHarbor(text){
+      if(!text.trim())return
+      if(isStatus(text.trim().toLowerCase()))return reportStatus(()=>alive)
+      if(/^(?:(?:харбор|harbor)[, ]+)?(?:добавь |запиши |внеси )?(?:расход|потратил|потратила)(?:\s|$)/iu.test(text.trim()))return expenseText(text)
+      return dialogue.ask(text)
+    }
+    async function request(text,forced,still=()=>true,proposal,pick){
       if(!text.trim()||busy)return
       if(!forced&&!role.value&&isStatus(text.trim().toLowerCase())){clearReview();return reportStatus(still)}
-      if(!forced&&!role.value&&/^(?:(?:харбор|harbor)[, ]+)?(?:добавь |запиши |внеси )?(?:расход|потратил|потратила)(?:\s|$)/iu.test(text.trim()))return expenseText(text)
+      if(/^(?:(?:харбор|harbor)[, ]+)?(?:добавь |запиши |внеси )?(?:расход|потратил|потратила)(?:\s|$)/iu.test(text.trim()))return expenseText(text)
       if(!model.roles.length){show('roles');return talk?.say('Сначала добавь специалиста.')}
       busy=true;submit.disabled=true
       clearReview()
-      const n=sequence
+      const n=sequence,original=line.value
       notice('Проверяю чат и профиль…')
       try{
-        const result=await rpc({op:'draft',text,role:forced||role.value,follow,notify:notify.checked})
-        if(n!==sequence||!alive||!still())return
+        const result=await rpc({op:'draft',text,role:forced||role.value,follow,notify:notify.checked,proposal,...(pick===undefined?{}:{choice:pick})})
+        if(n!==sequence||!alive||!still()||original!==line.value||page!=='jobs')return
         notice('')
         if(result.choose){
           review.append(node('b','','Кому передать?'))
@@ -221,18 +289,42 @@
         const desc=kind+' · '+result.role.name+' · '+hostName(result.role.host)
         const ok=button(kind,()=>commit(result),'of-accent')
         draft=result
-        review.append(node('b','',desc),node('small','',(result.moved?'Продолжение · ':'')+result.role.title),
-          node('p','',text),box(ok,button('Отмена',()=>{clearReview();notice('Поручение не отправлено.')})))
-        talk?.say(desc+'. '+text.slice(0,160)+'. Скажи «отправить» или «отмена».')
+        review.append(node('b','',desc),node('small','',(result.moved?'Продолжение · ':'')+result.role.title),node('p','',result.text))
+        if(result.action==='send'){
+          const selection=result.selection
+          const panel=node('details','of-expertise')
+          panel.append(node('summary','',selection?[selection.model,selection.effort,selection.reason].join(' · '):'Как в чате · изменить модель'))
+          panel.ontoggle=()=>{
+            if(!panel.open||panel.children.length>1)return
+            const picker=window.harborKnowledge.picker(helpers,()=>result.role.host,pick===undefined?result.role.choice:pick,{inherit:true})
+            picker.root.addEventListener('change',()=>{
+              if(result!==draft)return
+              result.dirty=true;ok.disabled=true
+              notice('Модель изменена. Обновите предложение перед отправкой.')
+            })
+            panel.append(picker.root,button('Обновить предложение',()=>request(text,result.role.key,still,proposal,picker.read())))
+          }
+          review.append(panel)
+        }else review.append(node('small','','Сохраняется текущая модель чата.'))
+        review.append(box(ok,button('Изменить',()=>{
+          const text=result.text
+          clearReview();line.value=text;line.focus()
+        }),button('Отмена',()=>{cancel();notice('Поручение не отправлено.')})))
+        talk?.say(desc+'. '+result.text.slice(0,160)+(result.text.length>160?'. Подтверди на экране.':'. Скажи «отправить» или «отмена».'))
       }catch(e){notice(e.message);talk?.say(e.message)}
       finally{busy=false;submit.disabled=false}
     }
+    function cancel(){
+      if(draft?.proposal&&line.value===draft.text)line.value=''
+      role.value='';follow=null;clearReview()
+    }
     async function commit(value){
       if(!value||value!==draft||busy)return
+      if(value.dirty){talk?.say('Сначала обновите предложение.');return}
       clearReview();notice('Передаю…')
       const text=value.text
       if(line.value===text)line.value=''
-      follow=null
+      follow=null;role.value=''
       try{
         const job=await rpc({op:'submit',id:value.id})
         const report=job.name+'. '+(job.activity||states[job.state])
@@ -250,6 +342,7 @@
     async function reportStatus(still){
       await refresh()
       if(!still())return
+      if(dialogue.status()){notice(dialogue.status());talk?.say(dialogue.status());return}
       const running=model.jobs.filter(pending)
       const rows=running.length?running:model.jobs.filter(j=>j.state!=='call').slice(0,2)
       const text=rows.map(j=>j.name+'. '+(j.answer||j.activity||states[j.state])+
@@ -264,7 +357,7 @@
       if(/^(сообщи|уведоми)( когда закончишь| о результате)?$/.test(words)){
         notify.checked=true;return talk.say('Для последующих поручений включены уведомления. Проверь разрешения на телефоне.')
       }
-      if(words==='отмена'||words==='не отправляй'){choices=null;clearReview();return talk.say('Отменено.')}
+      if(words==='отмена'||words==='не отправляй'){cancel();return talk.say('Отменено.')}
       if(draft&&/^(отправить|отправляй|передай|подтверждаю)$/.test(words)){
         if(draft.text.length>160)return talk.say('Длинное поручение подтверди на экране.')
         void commit(draft).catch(e=>notice(e.message));return
@@ -277,11 +370,13 @@
       if(/^(?:добавь |запиши |внеси )?(?:расход|потратил|потратила)(?:\s|$)/u.test(words)){
         return expenseText(text)
       }
+      if(page==='chat'&&dialogue.voice(words))return
       if(/^(уточни|спроси у него|добавь к задаче)/.test(words)){
         const last=model.jobs.find(j=>j.threadId)
         const r=last&&model.roles.find(r=>r.id===last.threadId&&r.host===last.host)
-        if(r){role.value=r.key;follow=last.id}
+        if(r){if(page!=='jobs')show('jobs');role.value=r.key;follow=last.id}
       }
+      if(page==='chat'){line.value=text;void askHarbor(text);return}
       if(page!=='jobs')show('jobs')
       line.value=text
       void request(text,undefined,still)
@@ -304,7 +399,7 @@
     document.addEventListener('visibilitychange',hide)
     window.addEventListener('pagehide',hide)
     current={root,close,talk}
-    show('jobs')
+    show('chat')
     refresh().then(()=>{if(startCall&&alive)talk?.start()}).catch(e=>notice(e.message))
     timer=setInterval(()=>{if(alive&&!document.hidden)void refresh().catch(e=>notice(e.message))},2200)
     return close

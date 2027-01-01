@@ -15,6 +15,10 @@ function fixture(t){
         async call(method,p){
             calls.push([method,p]);
             const thread={id:this.next||p.threadId,cwd:this.cwd,name:"chat"};
+            const models=[{model:this.model||"general",displayName:"General",isDefault:true,
+                supportedReasoningEfforts:["low","medium","high","max"].map(reasoningEffort=>({reasoningEffort}))}];
+            if(method==="model/list")return {data:models};
+            if(method==="handoff/column")return {profile:{models:require("../lib/deskStatus").modelsOf(models)}};
             if(method==="handoff/specialist")return {...thread,active:this.active,profile:this.pin,title:"chat"};
             if(method==="handoff/attach")return {active:this.active,protocol:1};
             if(method==="thread/read"||method==="thread/resume")return {thread};
@@ -143,4 +147,175 @@ test("queue receipt cannot attach a previous reply, follow the confirmed next ch
     a.emit("message",{method:"turn/started",params:{threadId:a.next,turn:{id:a.active}}});
     a.finish(a.next,"новый",d.id);
     assert.equal(office.storage.get(d.id).answer,"новый");
+});
+
+test("specialist fields and model come from the right host, version-fenced manual override and queue",async t=>{
+    const {invoke,b,calls}=fixture(t);
+    b.model="other-model";
+    const p={name:"Печать",aliases:"печать",host:"other",id:randomUUID(),topics:["office"],
+        description:"Проверка устройств",boundaries:"Не менять настройки",instructions:"Краткий ответ",choice:{auto:"balanced"}};
+    const r=await invoke("bind",p);
+    assert.deepEqual(r.topics,["office"]);
+    assert.ok(!r.cwd&&!r.profile);
+    await assert.rejects(invoke("bind",{...p,description:"password=private-value"}));
+    await assert.rejects(invoke("bind",{...p,replace:r.key,revision:"stale"}));
+    const input={role:r.key,text:"Проверь печать"};
+    const d=await invoke("draft",input);
+    assert.equal(d.selection.model,b.model);
+    assert.equal(d.selection.effort,"medium");
+    const manual=await invoke("draft",{...input,choice:{model:b.model,effort:"high"}});
+    assert.equal(manual.selection.effort,"high");
+    await invoke("submit",{id:manual.id});
+    const turn=calls.find(([m])=>m==="turn/start")[1];
+    assert.equal(turn.model,b.model);
+    assert.equal(turn.effort,"high");
+    assert.equal(turn.input[0].text,input.text);
+    assert.equal((await invoke("draft",input)).selection,undefined);
+});
+test("isolated AI proposal has no side effects until preview and confirmation, one receipt across clients",async t=>{
+    const {invoke,bind,office,root,desk,calls}=fixture(t);
+    const r=await bind("Печать"),nonce=randomUUID();
+    let runs=0;
+    office.advisor.run=async ({prompt,choice,home})=>{
+        assert.ok(!prompt.includes(r.id)&&!prompt.includes(root));
+        assert.equal(choice.effort,"medium");
+        assert.equal(home,root);
+        runs++;
+        return {answer:"Проверим подключение?",sources:["invented"],proposals:[
+            {specialist:"s1",task:"Проверь принтер"},{specialist:"s1",task:"повтор"},{specialist:"fake",task:"нет"}]};
+    };
+    const q={nonce,text:"Проверка печати"};
+    await invoke("ask",q);
+    await office.advisor.pending;
+    await invoke("ask",q);
+    assert.equal(runs,1);
+    await assert.rejects(invoke("ask",{...q,text:"новый текст"}));
+    const mirror=new Office(root,desk);
+    t.after(()=>mirror.dispose());
+    const {rows:[result]}=mirror.advisor.read();
+    assert.equal(result.state,"done");
+    assert.equal(result.refs.length,0);
+    assert.equal(result.proposals.length,1);
+    assert.equal(result.proposals[0].role,r.key);
+    assert.equal(result.proposals[0].binding,undefined);
+    const args={op:"draft",proposal:result.proposals[0].id,text:"подмена"};
+    const a=await invoke("draft",args);
+    const b=await mirror.handle(args,"browser",()=>true);
+    assert.equal(a.text,"Проверь принтер");
+    assert.ok(!calls.some(([m])=>m==="turn/start"));
+    await Promise.allSettled([invoke("submit",{id:a.id}),mirror.handle({op:"submit",id:b.id},"browser",()=>true)]);
+    assert.equal(calls.filter(([m])=>m==="turn/start").length,1);
+    await assert.rejects(invoke("draft",args));
+});
+test("approved topics and references only, latest dialog, stale proposal blocked on specialist change",async t=>{
+    const {invoke,office,calls}=fixture(t);
+    const p={name:"Мастер",aliases:"печать",id:randomUUID(),host:"local",topics:["repair"]};
+    const r=await invoke("bind",p);
+    office.vault.readSources=()=>[];
+    office.vault.enable(require("node:path").join(office.storage.dir,"test-vault"),[]);
+    for(const topic of ["repair","other"])await invoke("event",{topic,key:"print",fields:[
+        "Подключить принтер "+topic,"Причина ошибки","Проверена связь"]});
+    office.advisor.run=async ({prompt})=>{
+        assert.ok(prompt.includes("принтер repair"));
+        assert.ok(!prompt.includes("принтер other"));
+        assert.ok(!prompt.includes(office.storage.dir));
+        return {answer:"Проверка",sources:["incident-repair--print","incident-other--print"],
+            proposals:[{specialist:"s1",task:"Проверить подключение"}]};
+    };
+    await invoke("ask",{nonce:randomUUID(),text:"проверка принтера",knowledge:true,role:r.key});
+    await office.advisor.pending;
+    const {rows:[a],revision}=await invoke("conversation");
+    assert.equal(a.state,"done");
+    assert.equal(a.refs.length,1);
+    assert.equal(a.refs[0].id,"incident-repair--print");
+    assert.ok((await invoke("conversation",{since:revision})).same);
+    await invoke("bind",{...p,replace:r.key,revision:r.revision,description:"Другое назначение"});
+    await assert.rejects(invoke("draft",{proposal:a.proposals[0].id}));
+    assert.ok(!calls.some(([m])=>m==="turn/start"));
+    await assert.rejects(invoke("vaultCreate",{path:"."}));
+    await assert.rejects(invoke("clearDialog",{revision}));
+});
+test("interrupt, lost client and profile change never deliver late AI results or repeat work",async t=>{
+    const {invoke,office,profile,calls}=fixture(t);
+    const gate=()=>Promise.withResolvers();
+    const run=async()=>{
+        const a=gate(),b=gate(),nonce=randomUUID();
+        office.advisor.run=async ()=>{a.resolve();return b.promise;};
+        await invoke("ask",{nonce,text:"Как дела?"});
+        await a.promise;
+        return {nonce,finish:async()=>{
+            b.resolve({answer:"not for this session",sources:[],proposals:[]});await office.advisor.pending;
+        }};
+    };
+    const one=await run();
+    await assert.rejects(invoke("ask",{nonce:randomUUID(),text:"еще одно"}));
+    await invoke("stopAnswer",{id:one.nonce});
+    await one.finish();
+    assert.equal(office.advisor.read().rows.at(-1).state,"stopped");
+    const two=await run();
+    profile.id="another";await two.finish();
+    const result=office.advisor.read();
+    assert.equal(result.rows.at(-1).state,"failed");
+    assert.ok(!JSON.stringify(result).includes("not for"));
+    assert.ok(!calls.some(([m])=>m==="turn/start"));
+});
+test("invalid AI result and sensitive question never create a draft or store credentials",async t=>{
+    const {invoke,office}=fixture(t);
+    await assert.rejects(invoke("ask",{nonce:randomUUID(),text:"password=confidential-value"}));
+    assert.deepEqual(office.advisor.read().rows,[]);
+    office.advisor.run=async ()=>({answer:"токен=confidential-value",sources:[],proposals:[]});
+    await invoke("ask",{nonce:randomUUID(),text:"Привет"});
+    await office.advisor.pending;
+    const result=office.advisor.read();
+    assert.equal(result.rows[0].state,"failed");
+    assert.ok(!JSON.stringify(result).includes("confidential"));
+});
+
+test("history stays visible but is no longer included after changing roles or disabling knowledge",async t=>{
+    const {invoke,office}=fixture(t);
+    const p={name:"Repair",aliases:"printer",id:randomUUID(),host:"local",topics:["repair"]};
+    const r=await invoke("bind",p);
+    office.vault.readSources=()=>[];
+    office.vault.enable(require("node:path").join(office.storage.dir,"test-vault"),[]);
+    await invoke("event",{topic:"repair",key:"test",fields:["Настроить печать","Пропала бумага","Проверена связь"]});
+    const requests=[];
+    office.advisor.run=async ({prompt})=>{
+        requests.push(JSON.parse(prompt.slice(prompt.lastIndexOf("\n")+1)));
+        return {answer:"Проверено",proposals:[],sources:[]};
+    };
+    async function ask(knowledge=true){
+        await invoke("ask",{nonce:randomUUID(),text:"проверка печати",knowledge,role:r.key});
+        await office.advisor.pending;
+        return requests.at(-1);
+    }
+    assert.equal((await ask()).history.length,0);
+    assert.equal((await ask()).history.length,1);
+    assert.equal((await ask(false)).history.length,0);
+    await invoke("bind",{...p,replace:r.key,revision:r.revision,topics:[]});
+    const next=await ask();
+    assert.equal(next.history.length,0);
+    assert.deepEqual(next.sources,[]);
+    office.vault.change({enabled:false});
+    assert.equal((await ask()).history.length,0);
+    const view=await invoke("conversation");
+    assert.equal(view.rows.length,5);
+    assert.ok(view.rows.every(row=>!row.group&&row.state==="done"));
+});
+test("the two map toggles are independent, per-client and deny remote activation of Obsidian",async t=>{
+    const {invoke,office}=fixture(t);
+    office.vault.readSources=()=>[];
+    office.vault.enable(require("node:path").join(office.storage.dir,"map-vault"),[]);
+    const remote=p=>office.handle(p,"second-client",()=>true);
+    assert.equal((await invoke("mapView")).show,false);
+    assert.equal((await remote({op:"mapView",show:true})).show,true);
+    assert.equal((await invoke("mapView")).show,false);
+    assert.equal((await invoke("knowledge")).visual,false);
+    await assert.rejects(remote({op:"vaultSettings",visual:true}));
+    await assert.rejects(remote({op:"vaultMap"}));
+    await assert.rejects(remote({op:"lookup",text:"",focus:"../file"}));
+    office.vault.change({visual:true});
+    await remote({op:"hideObsidian"});
+    assert.equal((await invoke("knowledge")).visual,false);
+    assert.equal((await remote({op:"mapView"})).show,true);
+    assert.equal((await remote({op:"lookup",text:"Harbor",focus:"harbor"})).hits[0].id,"harbor");
 });

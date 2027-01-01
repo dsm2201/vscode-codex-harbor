@@ -11,7 +11,7 @@ function prepareRouter(dir,config){
         return path.dirname(require("../lib/setup").stage(dir,config));
     }
     fs.copyFileSync(require.resolve("../profiles/bin/rpc-lines"),path.join(dir,"rpcLines.js"));
-    for(const file of ["moveHost.js","moveFiles.js","moveHistory.js","remoteWorkspace.js","transport.js","skillRoutes.js","chatProjects.js","ownerUpgrade.js","deskVoice.js","callLog.js","exchange.js","outcomes.js","deskFeed.js","deskRuntime.js","codexInstall.js","run.js","router.js","panelRoutes.js","model.js","deskHost.js","compaction.js","threadHistory.js","sessionUsage.js","continuity.js","deskActivity.js","deskStatus.js","deskProfile.js","deskActions.js","remoteImages.js","diagnose.js"]){
+    for(const file of ["modelPolicy.js","moveHost.js","moveFiles.js","moveHistory.js","remoteWorkspace.js","transport.js","skillRoutes.js","chatProjects.js","ownerUpgrade.js","deskVoice.js","callLog.js","exchange.js","outcomes.js","deskFeed.js","deskRuntime.js","codexInstall.js","run.js","router.js","panelRoutes.js","model.js","deskHost.js","compaction.js","threadHistory.js","sessionUsage.js","continuity.js","deskActivity.js","deskStatus.js","deskProfile.js","deskActions.js","remoteImages.js","diagnose.js"]){
         fs.copyFileSync(path.resolve(__dirname,"../lib",file),path.join(dir,file));
     }
     fs.writeFileSync(path.join(dir,"config.json"),JSON.stringify(config));

@@ -11,7 +11,7 @@ const port=18775
 const origin='http://127.0.0.1:'+port
 const random=()=>randomBytes(32).toString('hex')
 const files=new Map([['/','index.html'],['/style.css','style.css'],['/layout.js','layout.js'],['/ui.js','ui.js'],['/icon.svg','icon.svg']])
-for(const name of ['shortcuts.js','office.js','officeTalk.js','money.js','office.css'])files.set('/'+name,name)
+for(const name of ['shortcuts.js','office.js','officeTalk.js','money.js','orbit.js','knowledge.js','dialogue.js','office.css'])files.set('/'+name,name)
 for(const name of ['mobile.js','speech.js','call.js','call.css','manifest.webmanifest','sw.js','harbor-192.png','harbor-512.png'])files.set('/'+name,name)
 const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'}
 function serverFor(desk,dir=storage,mobile=null){
@@ -20,6 +20,11 @@ function serverFor(desk,dir=storage,mobile=null){
   let office
   const voice=mobile&&new (require('./voice').Voice)(desk)
   const workers=mobile?.bound&&new (require('../lib/mobileWorkers').MobileWorkers)(mobile,dir,desk,voice)
+  function getOffice(){
+    const {Office}=require('../lib/office')
+    if(office)try{office.guard(()=>true)}catch{office.dispose();office=null}
+    return office??=new Office(mobile.root,desk,j=>mobile.push?.delegated(j.client,j.host,j.threadId,j.state))
+  }
   if(workers)mobile.workers=workers
   function revoke(id){
     if(id&&voice?.current?.device===id)voice.end()
@@ -29,6 +34,9 @@ function serverFor(desk,dir=storage,mobile=null){
   fs.mkdirSync(dir,{recursive:true})
   const timer=setInterval(()=>{
     desk.sweep()
+    if(mobile?.mode==='trusted'&&mobile.enabled&&mobile.root&&workers&&!workers.paused&&!workers.changing){
+      try{void getOffice().vault.maintain()}catch{/* Independent of the live chat transport. */}
+    }
     if(mobile)return
     let names
     try{names=fs.readdirSync(dir)}catch{return}
@@ -133,12 +141,13 @@ function serverFor(desk,dir=storage,mobile=null){
       return send(409,{paused:true,error:'Подключения Harbor остановлены.'})
     if(p.action==='office'){
       if(!device||!proof||mobile?.mode!=='trusted'||!mobile.root||!workers||workers.changing)return denied()
-      const {Office,OfficeError}=require('../lib/office')
-      const allowed=()=>valid()&&!workers.paused&&!workers.changing&&(p.op==='state'||!abort.signal.aborted)
+      const {OfficeError}=require('../lib/office')
+      // The short ask acknowledgement ends the request. Continue only while
+      // the authenticated session AND the original account remain valid.
+      const allowed=()=>valid()&&!workers.paused&&!workers.changing&&(['state','ask'].includes(p.op)||!abort.signal.aborted)
       workers.active++
       try{
-        office??=new Office(mobile.root,desk,j=>mobile.push?.delegated(j.client,j.host,j.threadId,j.state))
-        const data=await office.handle(p,device,allowed)
+        const data=await getOffice().handle(p,device,allowed)
         return allowed()?send(200,data):denied()
       }catch(e){
         return send(409,{error:e instanceof OfficeError?e.message:'Проверьте связь с выбранным ПК, его профиль и версию Harbor.'})

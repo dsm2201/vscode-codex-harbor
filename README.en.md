@@ -68,7 +68,25 @@ In VS Code open Chats → Orchestrator, or use the anchor in a trusted mobile br
 
 You can send parallel jobs, queue a message, steer a matching active turn, open the specialist and enable result notifications. Handle action approvals in the original chat. After a lost acknowledgement check the chat before acting. Automatic recovery only reads receipts. The next confirmed conversation in the same project and profile can replace a full chat. Rebind a chat moved to another computer.
 
-The directory and brief journal belong to the gateway PC, profile and set of paired hosts. Use the same profile on that PC for the same directory on desktop and phone. The journal shows the last 100 events plus active work from the last day. Older completed jobs outside that list expire after a week. Local expense receipts persist. Leave mobile access running in the background for use without VS Code. Update each participating host to 4.0.
+The directory and brief journal belong to the gateway PC, profile and set of paired hosts. Use the same profile on that PC for the same directory on desktop and phone. The journal shows the last 100 events plus active work from the last day. Older completed jobs outside that list expire after a week. Local expense receipts persist. Leave mobile access running in the background for use without VS Code. Update each participating host to 5.0.
+
+### Dialogue and specialists
+
+Ask the Orchestrator a question by text or voice. Review each proposed task, computer, destination chat and message before sending it. Each proposal needs a separate confirmation. You can discuss a completed specialist reply with Harbor or use the jobs tab for direct dispatch. In each specialist card, add a description, limits, hints and allowed topics. These guide routing. The target Codex chat still controls execution permissions. Explicitly selecting one specialist restricts retrieval to that card’s topics. An empty list excludes all notes for that specialist. With all specialists selected, every enrolled topic is available.
+
+Dialogue runs an ephemeral read-only Codex session with tools disabled on the gateway PC, using that profile’s quota. Each question includes the relevant specialist cards, up to six earlier exchanges under the same settings, and an optional selected job summary. When knowledge is enabled, up to six matching entries and their links are included by default. Clear the knowledge checkbox in answer settings to omit them. Keep sensitive data out of prompts. Dialogue history stays on the gateway PC and is available to trusted clients of the same profile. Clear it from desktop answer settings. Specialist chats and job history are independent.
+
+### Automatic model and effort
+
+Local rules consider the task, images and the models and reasoning levels advertised by the executing account. Economy caps effort at medium, Balanced at max, Thorough at ultra and Long tasks at persistent. Availability varies by profile. This choice requires no extra model request. Dialogue starts in Balanced and shows the reason for the selection. Set a default in each specialist card or adjust it before confirming a task. For ordinary chats, opt in via the Harbor account button on desktop or the model below the mobile conversation. Choose a fixed pair or follow Codex at any time. Changes apply to new messages in that chat on this device. Queued work and active turns keep their existing model.
+
+### Knowledge and Obsidian
+
+On the gateway PC, open the knowledge tab, choose approved topics and create a dedicated local vault outside projects, synced folders and existing vaults. Give device groups names such as Home or Office. Directory cards show associations from the skills library. Verify live device and workspace status separately. Reviewed decisions come from opted-in project context sections and synchronized skills. Use the events editor to add a record or link one to a search result. Search works locally without Obsidian or an AI request.
+
+An active Harbor window or mobile server refreshes the index about once a minute. You can also refresh manually. Private vaults are outside the index. Edited generated files are skipped. Edit decisions at their approved source, and edit events through Harbor. Markdown files, revisions, history and the last local snapshot remain on disk. Keep them in a protected folder. Removing a source excludes it from search and leaves existing files intact. An unavailable drive may yield a read-only snapshot.
+
+Both displays start off. «Карта здесь» controls only this client. «Поиск в Obsidian» can open the desktop map during searches, including requests from trusted phones. Enable it on the vault PC after registering the new folder as a vault in Obsidian. A trusted phone can turn it off. A Canvas board works by itself. For the animated view, use «Хранилище и источники → Добавить анимацию в Obsidian», review the module, restart Obsidian if needed and enable Harbor Knowledge Map in this vault’s community plugins. It shows up to 24 actual notes and 100 links, supports reduced motion and opens a linked note on click. Both displays are independent of search and task dispatch.
 
 ### Calls and Siri
 
@@ -116,7 +134,7 @@ Open **Harbor → Задачи** (Tasks) to see chats by computer, approval requ
 
 ## Skills, projects and DevSync
 
-Enable task review in Skills on the chat host and enable decisions for each participating project. After a successful test or diagnostic command, Harbor locally looks for a short cause, fix and verification in the final answer. Ambiguous summaries and detected secrets are skipped. General Harbor chats contribute to a separate support skill per device. Each skill holds 32 decisions. Check version history before group sync, since filters cannot identify every private detail. Turning review off preserves existing versions.
+Enable task review in Skills on the chat host and enable decisions for each participating project. After a successful test or diagnostic command, Harbor locally looks for a short cause, fix and verification in the final answer. Ambiguous summaries and detected secrets are skipped. General Harbor chats contribute to a separate support skill per device. Each collection can hold up to 64 decisions and 30,000 characters in total. Stay within 32 decisions until all peers use Harbor 5. Overflow preserves the previous version. Check version history before group sync, since filters cannot identify every private detail. Turning review off preserves existing versions.
 
 The built-in library uses the existing ShareCodexSkills records. Disable the separate extension to use the integrated panel. Bind skills to a folder, preview selection using sample text locally, or declare them in AGENTS.md with `Harbor skills — $sample-app $sample-tests`. Harbor can suggest up to two related skills. A new SSH move retains skill names and resolves files on the machine running Codex.
 

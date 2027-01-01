@@ -308,14 +308,13 @@ class Chat {
         return {accepted:true,turnId:result.turnId}
       }else{
         if(this.turnId||p.expectedTurnId)bad('Codex уже работает. Используйте уточнение или очередь.')
+        let selection
         if(p.choice!=null){
-          const {model,effort}=p.choice
           const info=await this.column()
           ensure()
-          const option=info.models.find(m=>m.model===model)
-          if(!option||!option.efforts.includes(effort))bad('Модель или усилие недоступны. Обновите список.')
-          params.model=model
-          params.effort=effort
+          selection=require('../lib/modelPolicy').choose(info.models,input,p.choice)
+          params.model=selection.model
+          params.effort=selection.effort
         }
         await this.attach()
         ensure()
@@ -328,7 +327,7 @@ class Chat {
         const result=await b.call('turn/start',this.host.spec.durable?params:{...params,approvalPolicy:'on-request'},65000)
         if(!result.turn?.id)bad('Проверьте состояние чата перед повтором.')
         if(!this.closedTurns.has(result.turn.id))this.begin(result.turn.id)
-        return {accepted:true,turnId:result.turn.id}
+        return {accepted:true,turnId:result.turn.id,...(selection?.auto?{selection}:{})}
       }
     }finally{
       this.sending=false

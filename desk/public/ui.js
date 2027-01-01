@@ -168,7 +168,7 @@ function columnLabel(s){
   }
   meter.textContent=Number.isFinite(pct)?'◔ '+pct+'%':'◔ —'
   meter.dataset.high=pct>=80
-  model.textContent=[s.choice?.model||info?.model||st?.meta.model||'Модель',s.choice?.effort||info?.effort].filter(Boolean).join(' · ')+' ⌄'
+  model.textContent=[s.choice?.auto?'Авто':null,s.choice?.model||info?.model||st?.meta.model||'Модель',s.choice?.effort||info?.effort].filter(Boolean).join(' · ')+' ⌄'
   reload.disabled=!s.id||s.busy||s.refreshing
   reload.classList.toggle('loading',s.refreshing)
   for(const b of [usage,model,meter])b.disabled=!st
@@ -197,11 +197,20 @@ async function columnDialog(s){
   const model=el('select','model-list'),effort=el('select','effort-list')
   model.setAttribute('aria-label','Модель');effort.setAttribute('aria-label','Усилие')
   model.add(new Option('Как в чате',''))
+  model.add(new Option('Автовыбор по задаче','@auto'))
   for(const m of models)model.add(new Option(m.label,m.model))
   if(models.some(m=>m.model===s.choice?.model))model.value=s.choice.model
+  if(s.choice?.auto)model.value='@auto'
   const options=()=>{
     const m=models.find(m=>m.model===model.value)
     effort.replaceChildren()
+    if(model.value==='@auto'){
+      for(const [key,label] of Object.entries({economy:'Экономный · до medium',balanced:'Сбалансированный · до max',thorough:'Углублённый · до ultra',persistent:'Длительные задачи · до persistent'}))
+        effort.add(new Option(label,key))
+      effort.disabled=false
+      effort.value=s.choice?.auto||'balanced'
+      return
+    }
     const names={none:'Без рассуждения',minimal:'Минимальное',low:'Низкое',medium:'Среднее',high:'Высокое',xhigh:'Максимальное'}
     for(const level of m?.efforts||[])effort.add(new Option(names[level]||level,level))
     effort.disabled=!m
@@ -213,7 +222,7 @@ async function columnDialog(s){
   if(!models.length)body.append(el('p','','Список моделей пока недоступен. Проверьте версию Harbor на этом ПК.'))
   body.append(btn('Сохранить',()=>{
     if(s.epoch!==epoch||!active()){dialog.close();return}
-    s.choice=model.value?{model:model.value,effort:effort.value}:null
+    s.choice=model.value==='@auto'?{auto:effort.value}:model.value?{model:model.value,effort:effort.value}:null
     save(choiceKey(s.host,s.id),s.choice)
     dialog.close()
     columnLabel(s)
@@ -664,6 +673,7 @@ async function send(s,queue=false){
     label(s)
     s.c.log.scrollTop=s.c.log.scrollHeight
     if(queue)toast('Добавлено в очередь Codex. Запуск зависит от активного клиента.')
+    else if(ok.selection)toast('Авто · '+ok.selection.model+' · '+ok.selection.effort+' · '+ok.selection.reason)
     else toast(type==='steer'?'Уточнение принято':'Принято · '+chats[s.i].host)
   }
   if(!mobile||s.c.node.classList.contains('hd-active'))s.c.field.focus({preventScroll:true})

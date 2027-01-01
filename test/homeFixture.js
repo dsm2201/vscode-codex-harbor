@@ -111,12 +111,23 @@ function prepare({root,user,extensions,dir}){
     fs.writeFileSync(board,fs.readFileSync(board,"utf8").replace("async function action(m){",
         'async function action(m){if(m.type==="fixtureOK")return fs.writeFileSync('+JSON.stringify(path.join(root,"tasksOK"))+',"ok");'));
     function checkOffice(){
-        let clicked=false;
+        let step=0;
         const timer=setInterval(()=>{
             const app=document.getElementById("harbor-office");
             if(!app?.querySelector(".of-hint")?.textContent.includes("0 в работе"))return;
-            if(!clicked){
-                clicked=true;
+            if(step===0){
+                if(!app.querySelector(".of-welcome")||!app.querySelector('.of-options option[value="@balanced"]'))return;
+                step++;
+                app.querySelector('[data-page="knowledge"]').click();return;
+            }
+            if(step===1){
+                if(!app.querySelector(".of-body")?.innerText.includes("Создать хранилище")||app.querySelector(".of-orbit"))return;
+                step++;
+                app.querySelector('[data-page="roles"]').click();return;
+            }
+            if(step===2){
+                if(!app.querySelector(".of-expertise .of-model"))return;
+                step++;
                 app.querySelector('[data-page="money"]').click();return;
             }
             if(!app.querySelector(".of-body")?.innerText.includes("Подключить Google"))return;

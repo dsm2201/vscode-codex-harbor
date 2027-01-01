@@ -87,7 +87,11 @@ async function check({tls,send,run,click,resize,ready,until,shot,output,storage,
     await run('document.querySelector("#toast").hidden=true')
     await shot(output+'-usage',390,844)
     await click('.hd-card .hd-model')
-    assert.ok(await until('document.querySelector(".model-list")?.options.length===2'))
+    assert.ok(await until('document.querySelector(".model-list")?.options.length===3'))
+    assert.deepEqual(await run('[...document.querySelector(".model-list").options].map(x=>x.value)'),['','@auto','mobile-test'])
+    await run('const automatic=document.querySelector(".model-list");automatic.value="@auto";automatic.onchange()')
+    assert.equal(await run('document.querySelector(".effort-list").value'),'balanced')
+    assert.deepEqual(await run('[...document.querySelector(".effort-list").options].map(x=>x.value)'),['economy','balanced','thorough','persistent'])
     await run('const model=document.querySelector(".model-list");model.value="mobile-test";model.onchange()')
     assert.equal(await run('document.querySelector(".effort-list").value'),'high')
     await click('#dismiss')
@@ -216,15 +220,28 @@ async function check({tls,send,run,click,resize,ready,until,shot,output,storage,
     assert.ok(await ready())
     assert.equal(bridge.calls.filter(c=>c.method==='turn/start').length,2)
     console.log('Mobile stop, paused reload, all workers restarted, draft kept, no replay passed')
-    await officeCheck({run,click,resize,until,shot,output,pause,bridge})
+    await officeCheck({run,click,resize,until,shot,output,pause,bridge,desk:m.desk,storage})
     console.log('Private HTTPS, voice draft, read-aloud, photo, focus, resume, columns, push subscription and standalone login passed')
   }finally{proxy.close();proxy.closeAllConnections();m.dispose()}
 }
-async function officeCheck({run,click,resize,until,shot,output,pause,bridge}){
+async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk,storage}){
+  const {Office}=require('../../lib/office')
+  const demo=new Office(storage,desk)
+  demo.vault.readSources=()=>[]
+  demo.vault.enable(path.join(storage,'notes'),[])
+  demo.vault.record({topic:'demo',key:'desk',fields:['Проверить сеть','Пропадает связь','Проверка соединения']})
+  demo.dispose()
+  const runner=require('../../lib/advisorRunner')
+  runner.run=async ({prompt,choice})=>{
+    assert.ok(prompt.includes('Проверить сеть'))
+    assert.equal(choice.model,'mobile-test')
+    return {answer:'Ответ из тестовой базы',sources:['incident-demo--desk'],proposals:[{specialist:'s1',task:'Проверь только состояние сети'}]}
+  }
   const id='00000000-0000-4000-8000-000000000001'
   const original=bridge.call.bind(bridge)
   const target={...bridge.thread,id,name:'Test dispatch'}
   bridge.call=async(method,p)=>{
+    if(method==='model/list')return {data:[{model:'mobile-test',supportedReasoningEfforts:[{reasoningEffort:'high'}]}]}
     if(method==='thread/list'&&p.searchTerm==='dispatch')return {data:[target]}
     if(method==='thread/resume'&&p.threadId===id)return {thread:target}
     if(method==='handoff/specialist')return {...target,profile:'1'.repeat(64),active:null,title:target.name}
@@ -252,6 +269,42 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge}){
   await run('document.querySelector(".of-results select").selectedIndex=1')
   await press('Сохранить')
   await expect('Назови специалиста')
+  await press('Специалисты')
+  await press('Изменить')
+  assert.equal(await run('document.querySelector(".of-results select").value'),id)
+  await run('document.querySelector(".of-expertise .of-model").value="@balanced"')
+  await press('Сохранить')
+  await expect('Назови специалиста')
+  await press('Знания')
+  await expect('решений и событий')
+  assert.equal(await run('!!document.querySelector(".of-orbit")'),false)
+  await click('.of-map-options input')
+  assert.ok(await until('!!document.querySelector(".of-orbit svg g")'))
+  await checkWidth()
+  await shot(output+'-office-graph',360,790)
+  await click('.of-map-options input')
+  assert.ok(await until('!document.querySelector(".of-orbit")&&!!document.querySelector(".of-note")'))
+  await press('Диалог')
+  await expect('Чем помочь?')
+  await run('document.querySelector(".of-compose textarea").value="Проверь сеть"')
+  await press('Спросить')
+  await expect('Ответ из тестовой базы')
+  await checkWidth()
+  await shot(output+'-office-advisor',360,790)
+  await click('.of-cite')
+  assert.ok(await until('!!document.querySelector("details.of-note[open]")'))
+  assert.equal(await run('!!document.querySelector(".of-orbit")'),false)
+  await press('Диалог')
+  await press('Проверить поручение')
+  await expect('Проверь только состояние сети')
+  await click('.of-review .of-expertise summary')
+  assert.ok(await until('!!document.querySelector(".of-review .of-model")'))
+  await run('(()=>{const model=document.querySelector(".of-review .of-model");model.value="";model.dispatchEvent(new Event("change",{bubbles:true}))})()')
+  assert.equal(await run(find('Отправить')+'.disabled'),true)
+  await press('Обновить предложение')
+  await expect('Как в чате')
+  await press('Отмена')
+  await press('Поручения')
   await run('document.querySelector(".of-compose textarea").value="Сеть, проверь соединение"')
   await press('Далее')
   await expect('Отправить · Сеть')
