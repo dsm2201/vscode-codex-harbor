@@ -123,6 +123,7 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     await worker.pending
     instance.models=models
     assert.equal(requests,1)
+    assert.ok(await until('document.querySelector("#call-detail").textContent.includes("сохранено 2")',5000))
     assert.equal(speech,0)
     assert.ok(await run('testTrack.enabled&&document.querySelector("#call-action").hidden'))
     emit('transcript/done',{role:'user',text:'Проверь сеть'})

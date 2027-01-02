@@ -246,6 +246,13 @@
         title.append(box(node('strong','','Личная память'),count),
           node('p','',data.enabled?'Использую записи. Устойчивые факты из диалога и звонков передаю специалисту по памяти без уведомлений.':'Не запоминаю новые факты и не использую записи из списка.'),
           tools,intro)
+        if(data.review)title.append(node('small','',data.review))
+        const support=model.roles.filter(r=>r.chat?.skills?.includes('harbor-memory'))
+        if(support.length===1){
+          const [r]=support
+          title.append(box(button('В чат · '+r.title,()=>target({...r,role:r.key}))),
+            node('small','','Чат для вопросов о памяти. Автоматическая запись идёт отдельно и не копирует сюда разговор.'))
+        }
         if(calls?.active||talk?.active)title.append(node('small','','Изменения применятся к следующему звонку.'))
         function editor(card,item){
           const kind=node('select')
@@ -269,7 +276,7 @@
         if(!data.items.length)list.append(node('p','of-empty','Пока нет записей. Например, скажи «Меня зовут Антон» или «Я предпочитаю ответы по пунктам».'))
         for(const item of [...data.items].sort((a,b)=>b.at-a.at)){
           const card=node('article','of-card of-fact')
-          card.append(box(node('strong','',names[item.kind]),node('small','',(item.manual?'Вручную · ':'')+time(item.at))),
+          card.append(box(node('strong','',item.topic||names[item.kind]),node('small','',(item.manual?'Вручную · ':'')+time(item.at))),
             node('p','',item.text),box(button('Изменить',()=>editor(card,item)),button('Удалить',()=>{
               card.replaceChildren(node('strong','','Удалить из памяти?'),node('p','',item.text),
                 node('small','','Исходные сообщения останутся в истории.'),

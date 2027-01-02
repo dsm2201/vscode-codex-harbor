@@ -412,6 +412,7 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk
   await press('Завершить')
   const before=bridge.call.bind(bridge)
   bridge.call=async(method,p)=>method==='handoff/specialists'?{profile:'1'.repeat(64),data:[
+    {...target,id:'00000000-0000-4000-8000-000000000033',title:'Долгосрочная память',skills:['harbor-memory'],group:'c'.repeat(64)},
     {...target,title:'Test dispatch',group:'a'.repeat(64)},
     {...target,id:'00000000-0000-4000-8000-000000000022',title:'Новый чат сада',skills:['garden'],group:'b'.repeat(64)}
   ]}:before(method,p)
@@ -421,6 +422,9 @@ async function officeCheck({run,click,resize,until,shot,output,pause,bridge,desk
   await expect('Навыки проекта · garden')
   await checkWidth()
   await shot(output+'-chat-directory',360,790)
+  await press('Память')
+  await expect('В чат · Долгосрочная память')
+  await checkWidth()
   await click('#dismiss')
   await pause(100)
   assert.equal(count(),3)

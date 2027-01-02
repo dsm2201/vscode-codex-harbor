@@ -416,3 +416,44 @@ test("Russian hang up commands include a real voice transcription variant, not q
     for(const word of ["Харбор, заверши звонок?","Скажи «заверши звонок»","Когда завершить звонок","Заверши звонок и запусти задачу"])
         assert.equal(endCommand(word),false,word);
 });
+
+test("Realtime interview keeps just the next owner answer per topic, across hangup and redial",async t=>{
+    const f=fixture(t),m=f.office.personal,worker=m.specialist;
+    m.codec=async(_,value)=>value;
+    await m.handle({operation:"toggle",enabled:true,revision:"new"},()=>true);
+    const requests=[];
+    worker.run=async arg=>{
+        const {offered}=JSON.parse(arg.prompt.split("\n").at(-1));
+        requests.push(offered);
+        return {changes:[{source:0,kind:offered[0].kind,action:"add",target:-1}]};
+    };
+    await f.start();
+    const say=(role,text)=>f.emit("transcript/done",{role,text});
+    say("assistant","Хорошо! Чем ты увлекаешься?");
+    f.emit("transcript/delta",{role:"user",text:"Чужой черновик"});
+    say("user","Настольным теннисом.");
+    say("user","Футболом.");
+    say("assistant","А кем ты работаешь?");
+    say("user","Инженер-конструктор.");
+    await m.pending;await next();await worker.pending;
+    assert.equal(requests.length,2);
+    assert.deepEqual(requests.map(a=>a[0].text),["Настольным теннисом","Инженер-конструктор"]);
+    assert.match(f.v.pulse(false).memoryStatus,/сохранено 2/);
+    say("assistant","Кем ты работаешь?");
+    say("user","Инженер-конструктор.");
+    say("assistant","Чем ты увлекаешься?");
+    f.v.stop();
+    const fresh=new OfficeVoice(f.office,"trusted",()=>true,f.v.create);
+    await fresh.start({sdp});
+    t.after(()=>fresh.stop());
+    const initial=f.calls.findLast(([method])=>method===prefix+"start")[1].initialItems[0].text;
+    assert.match(initial,/Настольным теннисом/);
+    assert.match(initial,/Инженер-конструктор/);
+    assert.doesNotMatch(initial,/Чужой черновик|Футболом/);
+    say("user","Шахматами.");
+    await m.pending;await next();await worker.pending;
+    assert.equal(requests.length,2);
+    assert.deepEqual(f.office.advisor.log().rows,[]);
+    assert.deepEqual(f.log,[]);
+    assert.ok(f.office.storage.rows().every(j=>j.state==="call"));
+});

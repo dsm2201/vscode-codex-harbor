@@ -467,3 +467,49 @@ test("the two map toggles are independent, per-client and deny remote activation
     assert.equal((await remote({op:"mapView"})).show,true);
     assert.equal((await remote({op:"lookup",text:"Harbor",focus:"harbor"})).hits[0].id,"harbor");
 });
+
+test("an explicit reference to the call's memory problem sends a fixed topic without personal history",async t=>{
+    const {starts,ask,voice,office}=await voiceFixture(t);
+    const id=require("../lib/knowledgeSource").hash(["voice-device-v1","device"]);
+    require("../lib/model").save(path.join(office.storage.dir,"voice-devices",id+".json"),{id,enabled:true});
+    voice.handsFree=true;
+    const topic="сохранение и чтение долгосрочной памяти Harbor";
+    office.advisor.run=async()=>({answer:"Тестовый ответ",proposals:[],sources:[],memory:[]});
+    await voice.answer("Почему в памяти нет тестового слова Бирюза?");
+    await voice.answer("А как же мои ответы на вопросы?");
+    await ask("Расскажи обо всём этом помощнику","review","Проверь память. Не пересылай слово Бирюза.");
+    assert.equal(starts().length,1);
+    const text=starts()[0][1].input[0].text;
+    assert.ok(text.includes(topic));
+    assert.doesNotMatch(text,/Бирюза|Тестовый ответ|Проверь память/);
+    await ask("Попроси помощника разобраться с этим","review","Проверь память");
+    assert.equal(starts().length,2);
+    assert.ok(!JSON.stringify(starts()[1]).includes(topic));
+});
+
+test("an earlier receipt does not suppress new interview answers or become a source of facts",async t=>{
+    const f=await voiceFixture(t);
+    const m=f.office.personal;
+    m.codec=async(_,value)=>value;
+    await f.invoke("personal",{operation:"toggle",enabled:true,revision:"new"});
+    const q="Помощник, проверь связь";
+    const job=await f.ask(q);
+    assert.equal(f.starts().length,1);
+    f.b.finish(f.helper.id,"Готово",job);
+    let received=0;
+    f.office.advisor.run=async arg=>{
+        const prompt=JSON.parse(arg.prompt.split("\n").at(-1));
+        received+=prompt.receipts.length;
+        return {answer:"Кем ты работаешь?",sources:[],proposals:[],memory:[0]};
+    };
+    m.specialist.run=async()=>({changes:[{source:0,kind:"business",action:"add",target:-1}]});
+    for(const text of ["Задай вопрос о профессии","Я врач"]){
+        await f.invoke("ask",{nonce:randomUUID(),text,knowledge:f.voice.options.knowledge});
+        await f.office.advisor.pending;
+        await m.specialist.pending;
+    }
+    assert.ok(received>0);
+    const items=(await f.invoke("personal",{operation:"read"})).items;
+    assert.deepEqual(items.map(i=>i.text),["Я врач"]);
+    assert.equal(f.starts().length,1);
+});

@@ -226,3 +226,74 @@ test("failure is silent and leaves ordinary dialogue and the next distinct offer
     assert.equal(f.notices.length,0);
     assert.equal(f.office.storage.rows().length,0);
 });
+
+test("a short answer follows one open question, survives reopening and does not import the question",async t=>{
+    const f=await fixture(t);
+    const ask=async (text,answer,client="trusted")=>{
+        f.office.advisor.run=async arg=>{
+            f.turns.push(payload(arg));
+            return {answer,proposals:[],sources:[],memory:[0]};
+        };
+        await f.office.handle({op:"ask",nonce:randomUUID(),text},client,()=>true);
+        await f.office.advisor.pending;
+        await f.worker.pending;
+    };
+    await ask("Задай мне вопрос","Прекрасно! Чем ты увлекаешься?");
+    await ask("Резьбой по дереву.","Кем ты работаешь?");
+    f.control.plan=()=>({changes:[add("business")]});
+    await ask("Архитектор.","Понятно.");
+    assert.equal(f.requests.length,2);
+    assert.deepEqual(payload(f.requests[0]).offered,[{source:0,text:"Резьбой по дереву",kind:"interest",topic:"Увлечение"}]);
+    assert.deepEqual(f.turns[2].memoryOptions,[{index:0,text:"Архитектор",topic:"Профессия"}]);
+    assert.doesNotMatch(f.requests[1].prompt,/Прекрасно|Кем ты работаешь/);
+    await ask("Океанолог.","Кем ты работаешь?");
+    await ask("Лингвист.","Чем ты увлекаешься?","other");
+    await ask("Парусным спортом.","Кем ты работаешь?");
+    await f.edit("toggle",{enabled:false});
+    await f.edit("toggle",{enabled:true});
+    await ask("Инженер.","Кем ты работаешь?");
+    f.office.advisor.clear(f.office.advisor.read().revision);
+    await ask("Инженер.","Понятно.");
+    assert.equal(f.requests.length,2);
+    f.office.advisor.clear(f.office.advisor.read().revision);
+    const next=f.make();
+    await next.say("Какие у меня работа и увлечения?");
+    assert.deepEqual(next.turns[0].personal,[
+        {kind:"interest",topic:"Увлечение",text:"Резьбой по дереву"},
+        {kind:"business",topic:"Профессия",text:"Архитектор"}
+    ]);
+    assert.deepEqual(next.turns[0].history,[]);
+});
+test("follow-up categories expire and cannot supply answers, guesses, secrets or instructions",()=>{
+    const {followUp,current}=require("../lib/memoryTopic"),state={enabled:true,edit:"version"};
+    for(const text of ["Чем ты увлекаешься? Кем ты работаешь?","Чем увлекается твой сын?","Он инженер.",
+        "Ты работаешь инженером?","Каким спортом ты бы хотел заниматься?","Чем ты увлекался раньше?",
+        "Какие у тебя пароли?","В каком городе ты живешь или где работаешь?","Чем увлекается коллега?"])
+        assert.equal(followUp(text,state),undefined,text);
+    const hint=followUp("А чем ты любишь заниматься в свободное время?",state);
+    assert.equal(hint.kind,"interest");
+    assert.equal(current({...hint,at:Date.now()-121000},state),undefined);
+    assert.equal(current(hint,{...state,edit:"new"}),undefined);
+    assert.equal(current(hint,{...state,enabled:false}),undefined);
+    for(const a of ["Ага","Да","Не знаю","Спроси меня о профессии","Задай мне другой вопрос","Нет",
+        "Новое увлечение?","Он любит плавать","Например, шахматами","Не сохраняй. Шахматами",
+        "Ответь позже","Секрет","Паспорт 1234567","Мой адрес такой","Пароль тестовый","Удали письмо",
+        "Хватит","Заверши разговор","Это было вчера","Временно плаваю","Сделай перевод","С лыжами или без"])
+        assert.deepEqual(route(a,[],hint),{direct:[],options:[]},a);
+    assert.equal(route("Шахматами",[],hint).options[0].topic,"Увлечение");
+    assert.equal(route("Шахматами",[]).options.length,0);
+});
+test("review failure has no personal text in status and a repeated answer can be processed",async t=>{
+    const f=await fixture(t);
+    f.control.plan=()=>{throw Error("private content");};
+    await f.say(interest);
+    await f.worker.pending;
+    const state=await f.read();
+    assert.match(state.review,/Не удалось/);
+    assert.doesNotMatch(state.review,/private|парусников/);
+    f.control.plan=()=>({changes:[add()]});
+    await f.say(interest);
+    await f.worker.pending;
+    assert.equal((await f.read()).review,undefined);
+    assert.equal((await f.read()).items.length,1);
+});
