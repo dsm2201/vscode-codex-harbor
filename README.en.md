@@ -82,7 +82,9 @@ Dialogue runs an ephemeral read-only Codex session with tools disabled on the ga
 
 ### Personal memory
 
-Open **Оркестратор → Память** to enable, review, add, correct or delete personal facts. New profiles start with memory off. Once enabled, Harbor recognizes short first-person statements about your name, work and preferences from new Orchestrator dialogue messages and final voice transcripts. Recognition uses patterns and can miss or misinterpret statements. Check the list and avoid entering secrets. A new name replaces the previous one. Edit outdated preferences and work details manually. The limit is 20 facts of up to 160 characters each.
+Open **Оркестратор → Память** to enable, review, add, correct or delete personal facts. New profiles start with memory off. With memory enabled the Orchestrator picks snippets from new user messages during its regular answer. The call handler selects candidates directly from final user speech, including when Realtime responds directly. The built-in long-term memory specialist requires no separate chat, confirmation or notification. It leaves ordinary specialist chats and past conversations alone.
+
+Simple facts follow local rules. Reviewing selected snippets against existing entries may use an additional Codex request on the current profile. The model can select only supplied phrases. Clear corrections can replace earlier automatic entries. Manual edits made in this version take priority. There are 48 slots of up to 160 characters each, including habits, interests, equipment and long-running projects. No entries are automatically evicted. Disabling memory invalidates queued reviews. Recognition can miss or misinterpret statements. Overload, disconnects, shutdown or profile changes can discard pending work. Check the list for important items and keep secrets out of conversations.
 
 While the Orchestrator is listening, the call shows the memory status at connection time, including the number of loaded entries or a read error. If memory is off with entries saved, enable it under **Оркестратор → Память** and call again. You can reuse the saved entries. Turning memory off requires confirmation.
 

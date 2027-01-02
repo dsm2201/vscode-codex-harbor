@@ -27,6 +27,7 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
           assert.match(params.initialItems[0].text,/Ты Харбор/)
           if(starts===2){
             assert.match(params.initialItems[0].text,/Тестослав/)
+            assert.match(params.initialItems[0].text,/ракеты из бумаги/)
             assert.doesNotMatch(params.initialItems[0].text,/Антипример/)
             console.log('Personal memory reached the next Realtime call before microphone activation')
           }
@@ -107,6 +108,23 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     emit('transcript/done',{role:'user',text:'Меня зовут Тестослав'})
     emit('transcript/done',{role:'assistant',text:'Меня зовут Антипример'})
     await instance.personal.pending
+    const worker=instance.personal.specialist,models=instance.models
+    let requests=0
+    worker.run=async arg=>{
+      requests++
+      assert.deepEqual(JSON.parse(arg.prompt.split('\n').at(-1)).offered,[{source:0,text:'По выходным я делаю ракеты из бумаги'}])
+      return {changes:[{source:0,kind:'interest',action:'add',target:-1}]}
+    }
+    instance.models=async()=>[{model:'mobile-test',efforts:['low']}]
+    emit('transcript/done',{role:'user',text:'По выходным я делаю ракеты из бумаги.'})
+    await instance.personal.pending
+    // The voice handler selects fragments after the short storage read.
+    await new Promise(resolve=>setImmediate(resolve))
+    await worker.pending
+    instance.models=models
+    assert.equal(requests,1)
+    assert.equal(speech,0)
+    assert.ok(await run('testTrack.enabled&&document.querySelector("#call-action").hidden'))
     emit('transcript/done',{role:'user',text:'Проверь сеть'})
     const message={item:{type:'handoff_request',handoff_id:'request',item_id:'item',input_transcript:'Проверь сеть'}}
     emit('itemAdded',message);emit('itemAdded',message)
@@ -172,7 +190,7 @@ module.exports=async({run,click,press,until,shot,output,pause,resize,count,expec
     assert.ok(await until('welcomes.length===1&&captureTimes.length===1&&!!testPeer.remoteDescription&&!document.querySelector("#call-action").hidden',4000))
     await run('window.enableSound=true;document.querySelector("#call-action").click()',true)
     assert.ok(await until('harborOffice.active&&captureTimes.length===2&&testTrack.enabled',12000))
-    assert.ok(await until('document.querySelector("#call-detail").textContent.includes("Память включена · загружено 1")',4500))
+    assert.ok(await until('document.querySelector("#call-detail").textContent.includes("Память включена · загружено 2")',4500))
     assert.equal(await run('welcomes.length===2&&welcomes[1].peak>0.01&&!synthCalls&&captureTimes[1]>welcomes[1].end'),true)
     emit('itemAdded',message);emit('itemAdded',message)
     assert.ok(await until('document.querySelector("#call-status").textContent==="Жду специалиста"',6000),heard.join(' '))

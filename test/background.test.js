@@ -174,7 +174,7 @@ test("the staged helper round-trips a disposable device record with Windows user
     assert.equal(typeof require(path.join(staged,"lib/standalone")).create,"function");
     assert.equal(typeof require(path.join(staged,"lib/deskHost")).location,"function");
     const requireStage=require("node:module").createRequire(path.join(staged,"package.json"));
-    for(const piece of ["office","officeAdvisor","advisorRunner","modelPolicy","knowledgeVault","knowledgeMap","specialistCard"])
+    for(const piece of ["office","officeAdvisor","advisorRunner","personalMemory","memorySpecialist","modelPolicy","knowledgeVault","knowledgeMap","specialistCard"])
         assert.ok(requireStage("./lib/"+piece));
     if(fs.existsSync(path.join(source,"lib/skillReaderBundle.js"))){
         assert.equal(fs.existsSync(path.join(staged,"skills")),false);

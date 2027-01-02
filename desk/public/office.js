@@ -219,13 +219,13 @@
     async function personalPage(){
       const visit=++memoryPage
       const visible=()=>active('personal')&&visit===memoryPage
-      const names={name:'Как обращаться',business:'Работа и бизнес',preference:'Предпочтения'}
+      const names={name:'Как обращаться',business:'Работа и бизнес',preference:'Предпочтения',habit:'Привычки',interest:'Увлечения',setup:'Техника и программы',project:'Проекты',personal:'О себе'}
       const state=await rpc({op:'personal',operation:'read'})
       if(!visible())return
       function draw(data){
         if(!visible())return
         const title=node('article','of-card of-personal')
-        const intro=node('small','','Доступна на этом ПК и доверенных устройствах профиля. При включении факты получает модель. Переписка хранится отдельно.')
+        const intro=node('small','','Доступна на этом ПК и доверенных устройствах профиля. Для уточнения фактов специалист может использовать дополнительный запрос к Codex. Переписка хранится отдельно.')
         const list=node('section','of-results')
         const count=node('span','of-tag',(data.enabled?'Включена':'Выключена')+' · '+data.items.length+' из '+data.limit)
         count.dataset.state=data.enabled?'done':data.items.length?'question':''
@@ -244,7 +244,7 @@
         },data.enabled?'':'of-accent')
         const tools=box(toggle,button('Обновить',()=>show('personal')))
         title.append(box(node('strong','','Личная память'),count),
-          node('p','',data.enabled?'Использую записи и запоминаю имя, работу и предпочтения из диалога и звонков.':'Не запоминаю новые факты и не использую записи из списка.'),
+          node('p','',data.enabled?'Использую записи. Устойчивые факты из диалога и звонков передаю специалисту по памяти без уведомлений.':'Не запоминаю новые факты и не использую записи из списка.'),
           tools,intro)
         if(calls?.active||talk?.active)title.append(node('small','','Изменения применятся к следующему звонку.'))
         function editor(card,item){
@@ -254,7 +254,7 @@
           const value=node('textarea')
           value.rows=2;value.maxLength=160;value.value=item?.text||''
           value.autocomplete='off'
-          const example=()=>{value.placeholder={name:'Только имя',business:'Я занимаюсь дизайном',preference:'Мне удобнее короткие ответы'}[kind.value]}
+          const example=()=>{value.placeholder={name:'Только имя',business:'Я занимаюсь дизайном',preference:'Мне удобнее короткие ответы',habit:'Каждое утро я бегаю',interest:'Я увлекаюсь астрономией',setup:'Мой основной редактор — VS Code',project:'Я развиваю проект для учёта книг',personal:'У меня есть собака'}[kind.value]}
           kind.onchange=example;example()
           card.replaceChildren(label('Категория',kind),label('Факт',value),node('small','','До 160 знаков. Не указывай пароли, адреса или реквизиты.'),
             box(button('Сохранить',()=>change('save',{id:item?.id,kind:kind.value,text:value.value.trim()}),'of-accent'),
@@ -267,9 +267,9 @@
           title.append(add)
         }else title.append(node('small','','Память заполнена. Чтобы добавить факт, освободи место.'))
         if(!data.items.length)list.append(node('p','of-empty','Пока нет записей. Например, скажи «Меня зовут Антон» или «Я предпочитаю ответы по пунктам».'))
-        for(const item of data.items){
+        for(const item of [...data.items].sort((a,b)=>b.at-a.at)){
           const card=node('article','of-card of-fact')
-          card.append(box(node('strong','',names[item.kind]),node('small','',time(item.at))),
+          card.append(box(node('strong','',names[item.kind]),node('small','',(item.manual?'Вручную · ':'')+time(item.at))),
             node('p','',item.text),box(button('Изменить',()=>editor(card,item)),button('Удалить',()=>{
               card.replaceChildren(node('strong','','Удалить из памяти?'),node('p','',item.text),
                 node('small','','Исходные сообщения останутся в истории.'),

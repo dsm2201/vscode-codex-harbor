@@ -153,6 +153,46 @@ test("call reports the state it opened with and never sends disabled records to 
     assert.equal(f.asked.length,0);
     assert.equal(f.log.length,0);
 });
+test("Realtime forwards only selected final owner clauses, without an Advisor call, receipt or speech",async t=>{
+    const f=fixture(t);
+    const memory=f.office.personal;
+    memory.codec=async(_,value)=>value;
+    const valid=()=>true;
+    await memory.handle({operation:"toggle",enabled:true,revision:"new"},valid);
+    const request=Promise.withResolvers(),reply=Promise.withResolvers();
+    const records=[];
+    memory.specialist.run=async arg=>{
+        records.push(JSON.parse(arg.prompt.split("\n").at(-1)));
+        request.resolve();
+        return reply.promise;
+    };
+    await f.start();
+    const text="Я по выходным собираю модели парусников. Проверь сеть.";
+    f.emit("transcript/delta",{role:"user",text:"Я часто катаюсь на лыжах"});
+    f.emit("transcript/done",{role:"assistant",text:"Каждую пятницу я пою в хоре"});
+    f.emit("transcript/done",{role:"user",threadId:"other",text:"Мой компьютер для игр работает на Linux"});
+    f.emit("transcript/done",{role:"user",text});
+    f.emit("transcript/done",{role:"user",text});
+    await request.promise;
+    assert.ok(f.v.pulse(false).live);
+    assert.equal(f.v.pulse(false).working,false);
+    assert.equal(f.office.advisor.log().rows.length,0);
+    assert.deepEqual(records,[{offered:[{source:0,text:"Я по выходным собираю модели парусников"}],known:[]}]);
+    // Hangup may close the media session. The original trusted client stays valid.
+    f.v.stop();
+    reply.resolve({changes:[{source:0,kind:"interest",action:"add",target:-1}]});
+    await memory.specialist.pending;
+    assert.equal((await memory.handle({operation:"read"},valid)).items.length,1);
+    assert.equal(f.asked.length,0);
+    assert.deepEqual(f.log,[]);
+    assert.ok(f.office.storage.rows().every(x=>x.state==="call"));
+    const next=new OfficeVoice(f.office,"trusted",valid,f.v.create);
+    await next.start({sdp});
+    const instructions=f.calls.findLast(([method])=>method===prefix+"start")[1].initialItems[0].text;
+    assert.match(instructions,/модели парусников/);
+    assert.doesNotMatch(instructions,/Проверь сеть|лыжах|пою в хоре/);
+    next.stop();
+});
 test("office voice requires v3, an authenticated account, no MCP, a temporary read-only thread and all negotiation events",async t=>{
     const f=fixture(t,{delayed:true});
     const pending=f.start();await next();
